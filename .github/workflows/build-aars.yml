@@ -16,9 +16,13 @@ name: Build FongMi AARs
 # NOTE: the AAR output path is located with find, not hardcoded:
 # the backup's build-logic puts AARs under 'buildout/outputs/aar/',
 # not 'build/outputs/aar/' (found in run 48249047592).
-# NOTE: the Gradle build retries up to 3 times: Maven Central rate-
-# limited run 48247846395 with HTTP 429 resolving Kotlin 2.2.0
-# (kotlin-stdlib / kotlin-gradle-plugin) -- transient, not a code issue.
+# NOTE: Maven Central rate-limits this runner (HTTP 429 resolving
+# Kotlin 2.2.0: kotlin-stdlib / kotlin-gradle-plugin): runs 48247846395
+# and 48250217163 both failed on it. The Gradle build retries up to 5
+# times with 300s sleeps, and the Gradle cache (~/.gradle/caches and
+# ~/.gradle/wrapper) is restored/saved under a per-run key so that
+# partially downloaded dependencies accumulate across runs instead of
+# being re-downloaded from scratch each time.
 
 on:
   workflow_dispatch:
@@ -49,6 +53,15 @@ jobs:
           sparse-checkout: |
             backup/media
           sparse-checkout-cone-mode: false
+      - name: Restore Gradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-media3-${{ runner.os }}-${{ github.run_number }}
+          restore-keys: |
+            gradle-media3-${{ runner.os }}-
       - name: Fetch FfmpegMotionInterpolationController.java (missing from backup)
         run: |
           set -e
@@ -133,14 +146,14 @@ jobs:
           cd tvbox/backup/media
           # Maven Central can rate-limit (HTTP 429) plugin/dependency
           # downloads; retry the build a few times before giving up.
-          for ATTEMPT in 1 2 3; do
+          for ATTEMPT in 1 2 3 4 5; do
             if bash ./gradlew --no-daemon --console=plain :lib-decoder-ffmpeg:assembleRelease :lib-mpvplayer:assembleRelease; then
               echo "Gradle build succeeded on attempt $ATTEMPT"
               break
             fi
             echo "Gradle build attempt $ATTEMPT failed"
-            if [ "$ATTEMPT" = "3" ]; then echo "Gradle build failed after 3 attempts"; exit 1; fi
-            sleep 120
+            if [ "$ATTEMPT" = "5" ]; then echo "Gradle build failed after 5 attempts"; exit 1; fi
+            sleep 300
           done
       - name: Collect AARs
         run: |
@@ -217,3 +230,11 @@ jobs:
           name: fongmi-aars
           path: aars/*.aar
           if-no-files-found: error
+      - name: Save Gradle cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-media3-${{ runner.os }}-${{ github.run_number }}
