@@ -339,6 +339,7 @@ jobs:
           test -f ../media/libraries/mpvplayer/src/main/java/androidx/media3/common/audio/AudioChannelMix.java
           test -f app/src/main/java/androidx/media3/ui/libass/LibassPlayerViewController.java
           python3 ../.github/scripts/add_593_stubs_round4.py
+          python3 ../.github/scripts/add_593_stubs_round5.py
           echo "✅ FongMi media wired as source dependencies"
 
       - name: Set up Android NDK and CMake for media modules
