@@ -24,6 +24,13 @@ ExoMediaSourceFactory calls. CueIndex/Face/Selection now also carry the
 constructors and fields the app actually uses (CueIndex(Uri) + uri,
 Face.index/inCollection/familyName/styleName, Selection(type, secondary,
 selected, overrideResolver)).
+
+Main build #10 then failed at :lib-common:compileReleaseJavaWithJavac:
+"variable type might not have been initialized" on Selection's no-arg
+constructor. The stub fields were declared final but the no-arg constructor
+assigned none of them, which javac's definite-assignment check rejects. The
+stub fields are therefore NOT final (CueIndex.uri likewise), so the no-arg
+constructors compile; the multi-arg constructors still set every field.
 """
 
 import os
@@ -172,7 +179,7 @@ NESTED = [
         "CueIndex",
         "  // Stub nested type used by the FongMi/TV 5.9.3 app.\n"
         "  public static class CueIndex {\n"
-        "    public final android.net.Uri uri;\n\n"
+        "    public android.net.Uri uri;\n\n"
         "    public CueIndex() {}\n\n"
         "    public CueIndex(android.net.Uri uri) {\n"
         "      this.uri = uri;\n"
@@ -187,13 +194,16 @@ NESTED = [
 # The 4th argument is a lambda (Tracks -> TrackSelectionOverride), so the
 # parameter is declared as a Function with fully-qualified types to avoid
 # depending on the imports of the file being patched.
+# NOTE: the fields are deliberately NOT final: a final field left unassigned
+# by the no-arg constructor fails javac's definite-assignment check (this is
+# what failed build #10 at :lib-common:compileReleaseJavaWithJavac).
 SELECTION_CODE = (
     "  // Stub nested type used by the FongMi/TV 5.9.3 app.\n"
     "  public static class Selection {\n"
-    "    public final int type;\n"
-    "    public final boolean secondary;\n"
-    "    public final boolean selected;\n"
-    "    public final java.util.function.Function<androidx.media3.common.Tracks, androidx.media3.common.TrackSelectionOverride> overrideResolver;\n\n"
+    "    public int type;\n"
+    "    public boolean secondary;\n"
+    "    public boolean selected;\n"
+    "    public java.util.function.Function<androidx.media3.common.Tracks, androidx.media3.common.TrackSelectionOverride> overrideResolver;\n\n"
     "    public Selection() {}\n\n"
     "    public Selection(int type, boolean secondary, boolean selected,\n"
     "        java.util.function.Function<androidx.media3.common.Tracks, androidx.media3.common.TrackSelectionOverride> overrideResolver) {\n"
