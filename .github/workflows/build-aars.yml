@@ -13,6 +13,9 @@ name: Build FongMi AARs
 # because it tries to install the obsolete 'tools' package
 # (sdkmanager: Warning: Failed to find package 'tools'). The runner's
 # pre-installed Android SDK (ANDROID_HOME) and its sdkmanager are used.
+# NOTE: the AAR output path is located with find, not hardcoded:
+# Gradle 9.1.0 / AGP 9.5.3 built both AARs (bundleReleaseAar ran) but
+# lib-decoder-ffmpeg-release.aar was not at build/outputs/aar/.
 
 on:
   workflow_dispatch:
@@ -128,9 +131,20 @@ jobs:
           bash ./gradlew --no-daemon --console=plain :lib-decoder-ffmpeg:assembleRelease :lib-mpvplayer:assembleRelease
       - name: Collect AARs
         run: |
+          set -e
           mkdir -p aars
-          cp tvbox/backup/media/libraries/decoder_ffmpeg/build/outputs/aar/lib-decoder-ffmpeg-release.aar aars/
-          cp tvbox/backup/media/libraries/mpvplayer/build/outputs/aar/lib-mpvplayer-release.aar aars/
+          echo "--- all aar files produced ---"
+          find tvbox/backup/media/libraries -name '*.aar' | sort
+          FFMPEG_AAR=$(find tvbox/backup/media/libraries/decoder_ffmpeg/build/outputs/aar -name '*.aar' 2>/dev/null | head -n 1)
+          [ -n "$FFMPEG_AAR" ] || FFMPEG_AAR=$(find tvbox/backup/media/libraries/decoder_ffmpeg/build -name '*.aar' 2>/dev/null | head -n 1)
+          MPV_AAR=$(find tvbox/backup/media/libraries/mpvplayer/build/outputs/aar -name '*.aar' 2>/dev/null | head -n 1)
+          [ -n "$MPV_AAR" ] || MPV_AAR=$(find tvbox/backup/media/libraries/mpvplayer/build -name '*.aar' 2>/dev/null | head -n 1)
+          test -n "$FFMPEG_AAR" || { echo "FAIL: no ffmpeg aar found"; exit 1; }
+          test -n "$MPV_AAR" || { echo "FAIL: no mpv aar found"; exit 1; }
+          echo "ffmpeg aar: $FFMPEG_AAR"
+          echo "mpv aar: $MPV_AAR"
+          cp "$FFMPEG_AAR" aars/lib-decoder-ffmpeg-release.aar
+          cp "$MPV_AAR" aars/lib-mpvplayer-release.aar
           ls -lh aars/
       - name: Verify AARs
         run: |
