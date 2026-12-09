@@ -293,6 +293,24 @@ jobs:
           grep -E "^(minSdk|compileSdk|targetSdk)" gradle/libs.versions.toml || true
           sed -i '/testImplementation/d' ../media/libraries/*/build.gradle.kts || true
           sed -i '/androidTestImplementation/d' ../media/libraries/*/build.gradle.kts || true
+          # The media modules ship stale prebuilt .so files that would collide
+          # with the fresh native-only AARs at :app:mergeLeanbackReleaseNativeLibs
+          # (build #6 failed on duplicate lib/arm64-v8a/libc++_shared.so):
+          # - libraries/mpvplayer/src/main/jniLibs/<abi>/{libmpv,libplayer,libc++_shared}.so
+          #   (4 months old) vs the lib-mpvplayer-release.aar contents.
+          # - libraries/decoder_ffmpeg/src/main/jniLibs/<abi>/{split ffmpeg libs}.so
+          #   (dead weight; the aar provides the unified libffmpeg.so instead).
+          # Remove them so both modules contribute Java only.
+          rm -f ../media/libraries/mpvplayer/src/main/jniLibs/*/*.so
+          rm -f ../media/libraries/decoder_ffmpeg/src/main/jniLibs/*/*.so
+          # Also disable the decoder_ffmpeg module's own CMake build: it would
+          # produce a second libffmpegJNI.so colliding with the aar's. The module
+          # only enables its native build when
+          # src/main/ffmpeg/include/libavcodec/avcodec.h exists, so move that
+          # header aside (the aar's libffmpegJNI.so, linked against the unified
+          # libffmpeg.so, is the sole provider).
+          mv ../media/libraries/decoder_ffmpeg/src/main/ffmpeg/include/libavcodec/avcodec.h ../media/libraries/decoder_ffmpeg/src/main/ffmpeg/include/libavcodec/avcodec.h.disabled
+          ls ../media/libraries/mpvplayer/src/main/jniLibs/arm64-v8a/ ../media/libraries/decoder_ffmpeg/src/main/jniLibs/arm64-v8a/ || true
           PB="app/src/main/java/com/github/catvod/player/PlaybackActivity.java"
           if [ -f "$PB" ]; then
             sed -i 's/getPlayerView()\.isDebugViewVisible()/false/g' "$PB"
