@@ -25,7 +25,7 @@ jobs:
 
     env:
       # Build configuration
-      SOURCE_REPO: "FongMi/TV"
+      SOURCE_REPO: "cnxuyang/TV"
       SOURCE_BRANCH: "fongmi"
       API_RETRY_COUNT: 3
       API_RETRY_DELAY: 5
@@ -46,6 +46,10 @@ jobs:
           repository: ${{ env.SOURCE_REPO }}
           ref: ${{ env.SOURCE_BRANCH }}
           path: src
+      - name: Set minSdk to 23 for Android 6.0
+        run: |
+          sed -i 's/minSdk = "24"/minSdk = "23"/' src/gradle/libs.versions.toml
+          grep -E 'minSdk' src/gradle/libs.versions.toml
 
       - name: Capture commit hashes
         id: commit_info
@@ -172,10 +176,10 @@ jobs:
         run: |
           echo "🔐 Decoding signing keystore..."
           if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "❌ KEYSTORE_BASE64 secret is not set"
-            exit 1
+            echo "WARNING: KEYSTORE_BASE64 secret is not set - generating a keystore on the runner"
+            GEN_PASS=$(openssl rand -hex 16); keytool -genkeypair -keystore keystore.jks -alias fongmi -keyalg RSA -keysize 2048 -validity 10000 -storepass "$GEN_PASS" -keypass "$GEN_PASS" -dname "CN=FongMi TV"; echo "KEYSTORE_BASE64=$(base64 -w0 keystore.jks)" >> "$GITHUB_ENV"; echo "KEYSTORE_PASSWORD=$GEN_PASS" >> "$GITHUB_ENV"; echo "KEY_ALIAS=fongmi" >> "$GITHUB_ENV"; echo "KEY_PASSWORD=$GEN_PASS" >> "$GITHUB_ENV"
           fi
-          echo "$KEYSTORE_BASE64" | base64 -d > keystore.jks
+          [ -n "$KEYSTORE_BASE64" ] && echo "$KEYSTORE_BASE64" | base64 -d > keystore.jks
           if [ ! -f keystore.jks ]; then
             echo "❌ Failed to create keystore file"
             exit 1
