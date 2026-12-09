@@ -32,7 +32,7 @@ classes:
     in PrefetchedAudioSubtitleTranslation), static canRead(Player, MediaItem),
     update(Timeline, long) -> Update and createMediaSourceFactory(
     DataSource.Factory, Supplier<MediaSource.Factory>) -> MediaSource.Factory;
-  - AudioClipReader: the (Context, DataSource.Factory, int, int,
+  - AudioClipReader: the (Context, MediaSource.Factory, int, int,
     TrackSelectionOverride) constructor, static supports(MediaItem),
     readPcm(MediaItem, long, long, TeeAudioProcessor.AudioBufferSink,
     Runnable, Consumer<Exception>), export(MediaItem, long, long,
@@ -262,7 +262,7 @@ def main():
     insert_member(
         clip, "AudioClipReader(android.content.Context",
         "\n    public AudioClipReader(android.content.Context context, "
-        "androidx.media3.datasource.DataSource.Factory dataSourceFactory, "
+        "androidx.media3.exoplayer.source.MediaSource.Factory mediaSourceFactory, "
         "int sampleRate, int bitrate, androidx.media3.common."
         "TrackSelectionOverride audioTrack) {}\n")
     insert_member(
