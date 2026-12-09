@@ -1,0 +1,79 @@
+name: Verify MPV Native Libraries
+
+# Downloads the mpv-android-fongmi artifact from a mpv native build run
+# and checks every .so with readelf against the rules in
+# FongMi/TV buildSrc MpvNativeLibraries (DT_NEEDED, no split ffmpeg libs).
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "MPV native build run id (default 48239969401)"
+        required: true
+        default: "48239969401"
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download mpv artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: mpv-android-fongmi
+          path: mpv-native
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: List .so files
+        run: |
+          find mpv-native -type f | sort
+          echo "--- sizes ---"
+          find mpv-native -name "*.so" -exec ls -lh {} \;
+      - name: Verify DT_NEEDED and structure
+        run: |
+          set -u
+          FAIL=0
+          SPLIT="libavcodec.so libavdevice.so libavfilter.so libavformat.so libavutil.so libswresample.so libswscale.so"
+          BASE=$(dirname "$(dirname "$(find mpv-native -path "*arm64-v8a/libmpv.so" | head -n 1)")")
+          echo "artifact base: $BASE"
+          test -f "$BASE/arm64-v8a/libmpv.so" || { echo "FAIL: arm64-v8a/libmpv.so not found under $BASE"; exit 1; }
+          test -f "$BASE/armeabi-v7a/libmpv.so" || { echo "FAIL: armeabi-v7a/libmpv.so not found under $BASE"; exit 1; }
+          echo "--- sha256 ---"
+          find "$BASE" -name "*.so" -exec sha256sum {} \;
+          for ABI in arm64-v8a armeabi-v7a; do
+            echo "=== ABI: $ABI ==="
+            for F in "$BASE/$ABI"/*.so; do
+              echo "--- $F ---"
+              readelf -d "$F" | grep -E "NEEDED|SONAME" || true
+            done
+            for NEED in libmpv.so libffmpeg.so; do
+              if ! readelf -d "$BASE/$ABI/libplayer.so" | grep -q "NEEDED.*$NEED"; then
+                echo "FAIL: $ABI/libplayer.so missing NEEDED $NEED"; FAIL=1
+              fi
+            done
+            if ! readelf -d "$BASE/$ABI/libmpv.so" | grep -q "NEEDED.*libffmpeg.so"; then
+              echo "FAIL: $ABI/libmpv.so missing NEEDED libffmpeg.so"; FAIL=1
+            fi
+            for F in "$BASE/$ABI"/*.so; do
+              for S in $SPLIT; do
+                if readelf -d "$F" | grep -q "NEEDED.*$S"; then
+                  echo "FAIL: $F links split lib $S"; FAIL=1
+                fi
+              done
+            done
+            for S in $SPLIT; do
+              if [ -e "$BASE/$ABI/$S" ]; then
+                echo "FAIL: split lib file present: $ABI/$S"; FAIL=1
+              fi
+            done
+            if ! readelf -h "$BASE/$ABI/libc++_shared.so" >/dev/null 2>&1; then
+              echo "FAIL: $ABI/libc++_shared.so is not a valid ELF"; FAIL=1
+            fi
+            if ! readelf -h "$BASE/$ABI/libffmpeg.so" >/dev/null 2>&1; then
+              echo "FAIL: $ABI/libffmpeg.so is not a valid ELF"; FAIL=1
+            fi
+          done
+          if [ "$FAIL" != "0" ]; then
+            echo "VERIFICATION FAILED"
+            exit 1
+          fi
+          echo "VERIFICATION PASSED"
