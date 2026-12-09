@@ -1,0 +1,99 @@
+name: Build MPV Native Libraries
+
+# Builds the mpv native libraries (.so) with FongMi/mpv-android buildscripts
+# (ffmpeg 9.1-fongmi, libplacebo, mpv, dav1d, libass) for armv7l + arm64.
+# Output artifact: mpv-android-fongmi (app/src/main/libs/**/*.so)
+# These .so files are packaged into lib-mpvplayer-release.aar for FongMi/TV.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ffmpeg_commit:
+        description: "Immutable FFmpeg commit (empty = default release-9.1-fongmi)"
+        required: false
+        default: ""
+      libplacebo_commit:
+        description: "Immutable libplacebo commit (empty = default fongmi)"
+        required: false
+        default: ""
+      mpv_ref:
+        description: "mpv branch, tag or commit (default fongmi)"
+        required: true
+        default: "fongmi"
+
+env:
+  FFMPEG_GIT_COMMIT: ${{ inputs.ffmpeg_commit || '' }}
+  LIBPLACEBO_GIT_COMMIT: ${{ inputs.libplacebo_commit || '' }}
+  MPV_GIT_URL: https://github.com/FongMi/mpv.git
+  MPV_GIT_REF: ${{ inputs.mpv_ref || 'fongmi' }}
+  MPV_ANDROID_ARCHES: armv7l arm64
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout mpv-android (FongMi)
+        uses: actions/checkout@v4
+        with:
+          repository: FongMi/mpv-android
+          ref: fongmi
+          path: mpv-android
+      - name: Checkout mpv (FongMi)
+        uses: actions/checkout@v4
+        with:
+          repository: FongMi/mpv
+          ref: ${{ inputs.mpv_ref || 'fongmi' }}
+          path: mpv-android/buildscripts/deps/mpv
+      - name: Record mpv revision
+        run: |
+          MPV_REV=$(git -C mpv-android/buildscripts/deps/mpv rev-parse HEAD)
+          echo "mpv revision: ${MPV_REV}"
+          echo "MPV_ANDROID_MPV_REVISION=${MPV_REV}" >>$GITHUB_ENV
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Export env vars
+        run: mpv-android/buildscripts/include/ci.sh export >>$GITHUB_ENV
+      - name: Cache base dependencies
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/mpv-android-base-cache
+          key: mpv-android-base-cache-${{ env.MPV_ANDROID_FFMPEG_REVISION }}-${{ env.MPV_ANDROID_LIBPLACEBO_REVISION }}-${{ env.MPV_ANDROID_MPV_REVISION }}
+          restore-keys: |
+            mpv-android-base-cache-
+      - name: Cache libplacebo
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/mpv-android-libplacebo-cache
+          key: mpv-android-libplacebo-cache-${{ env.MPV_ANDROID_LIBPLACEBO_REVISION }}
+          restore-keys: |
+            mpv-android-libplacebo-cache-
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install autoconf pkgconf libtool ninja-build cmake python3-pip gperf nasm patch ant
+          sudo pip3 install meson
+      - name: Download or build deps
+        run: |
+          mkdir -p "$CACHE_FOLDER" "$LIBPLACEBO_CACHE_FOLDER"
+          mpv-android/buildscripts/include/ci.sh install
+        env:
+          CACHE_MODE: "folder"
+          CACHE_FOLDER: ${{ runner.temp }}/mpv-android-base-cache
+          LIBPLACEBO_CACHE_FOLDER: ${{ runner.temp }}/mpv-android-libplacebo-cache
+      - name: Build native libraries
+        run: mpv-android/buildscripts/include/ci.sh build
+        env:
+          MPV_ANDROID_NATIVE_ONLY: "1"
+      - name: List built libraries
+        run: |
+          find mpv-android/app/src/main/libs -type f | sort
+          ls -lh mpv-android/app/src/main/libs/*/
+      - name: Upload native libraries
+        uses: actions/upload-artifact@v4
+        with:
+          name: mpv-android-fongmi
+          path: mpv-android/app/src/main/libs/**/*.so
+          if-no-files-found: error
