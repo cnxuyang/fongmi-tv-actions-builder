@@ -9,9 +9,9 @@ on:
         default: false
         type: boolean
       aar_run_id:
-        description: "Build FongMi AARs run id that produced the fongmi-aars artifact (default 48253346016)"
+        description: "Build FongMi AARs run id that produced the fongmi-aars artifact (default 48260253629)"
         required: false
-        default: "48253346016"
+        default: "48260253629"
   # schedule:
     # - cron: "0 * * * *" # Run every hour
 
