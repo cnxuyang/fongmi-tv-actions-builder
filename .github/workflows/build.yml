@@ -332,6 +332,7 @@ jobs:
           python3 -m zipfile -e ../stubs-media.zip ../media/
           python3 -m zipfile -e ../stubs-app.zip app/src/main/java/
           python3 ../patch_media.py ../media
+          python3 ../.github/scripts/add_593_stubs.py
           echo "--- stub files placed ---"
           test -f ../media/libraries/common/src/main/java/androidx/media3/common/DiscMenuState.java
           test -f ../media/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/source/EndTrimMediaSource.java
