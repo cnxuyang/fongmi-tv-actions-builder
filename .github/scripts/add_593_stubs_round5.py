@@ -255,10 +255,10 @@ def main():
     insert_member(
         hls,
         "createMediaSourceFactory(androidx.media3.datasource.DataSource.Factory",
-        "\n    public androidx.media3.datasource.MediaSource.Factory "
+        "\n    public androidx.media3.exoplayer.source.MediaSource.Factory "
         "createMediaSourceFactory(androidx.media3.datasource.DataSource.Factory "
         "dataSourceFactory, java.util.function.Supplier<androidx.media3."
-        "datasource.MediaSource.Factory> factorySupplier) { return null; }\n")
+        "exoplayer.source.MediaSource.Factory> factorySupplier) { return null; }\n")
     insert_member(
         clip, "AudioClipReader(android.content.Context",
         "\n    public AudioClipReader(android.content.Context context, "
