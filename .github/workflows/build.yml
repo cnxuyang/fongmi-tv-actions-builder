@@ -8,8 +8,8 @@ on:
         required: false
         default: false
         type: boolean
-  schedule:
-    - cron: "0 * * * *" # Run every hour
+  # schedule:
+    # - cron: "0 * * * *" # Run every hour
 
 permissions:
   contents: write
