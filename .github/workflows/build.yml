@@ -8,6 +8,10 @@ on:
         required: false
         default: false
         type: boolean
+      aar_run_id:
+        description: "Build FongMi AARs run id that produced the fongmi-aars artifact (default 48253346016)"
+        required: false
+        default: "48253346016"
   # schedule:
     # - cron: "0 * * * *" # Run every hour
 
@@ -46,6 +50,7 @@ jobs:
           repository: ${{ env.SOURCE_REPO }}
           ref: ${{ env.SOURCE_BRANCH }}
           path: src
+
       - name: Set minSdk to 23 for Android 6.0
         run: |
           sed -i 's/minSdk = "24"/minSdk = "23"/' src/gradle/libs.versions.toml
@@ -58,11 +63,9 @@ jobs:
           SHORT_HASH=$(git rev-parse --short HEAD)
           FULL_HASH=$(git rev-parse HEAD)
           COMMIT_DATE=$(git log -1 --format=%cd --date=iso)
-
           echo "short_hash=$SHORT_HASH" >> "$GITHUB_OUTPUT"
           echo "full_hash=$FULL_HASH" >> "$GITHUB_OUTPUT"
           echo "commit_date=$COMMIT_DATE" >> "$GITHUB_OUTPUT"
-
           echo "✅ Source code hashes captured:"
           echo "  Short hash: $SHORT_HASH"
           echo "  Full hash: $FULL_HASH"
@@ -72,7 +75,6 @@ jobs:
         id: check_build
         run: |
           echo "🔍 Checking if build is needed..."
-
           # Force build if requested via workflow dispatch
           if [ "${{ github.event.inputs.force_build }}" = "true" ]; then
             echo "🚀 Force build requested via workflow dispatch"
@@ -81,19 +83,14 @@ jobs:
             echo "build_reason=force_build" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-
           latest_tag=""
           retry_count=0
-
           while [ $retry_count -lt $API_RETRY_COUNT ]; do
             echo "📡 Attempting to fetch latest release (attempt $((retry_count + 1))/$API_RETRY_COUNT)..."
-            
             response=$(curl -s -w "%{http_code}" -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
               "https://api.github.com/repos/${{ github.repository }}/releases/latest")
-            
             http_code="${response: -3}"
             json_response="${response%???}"
-            
             if [ "$http_code" = "200" ]; then
               latest_tag=$(echo "$json_response" | jq -r '.tag_name // "none"')
               echo "✅ Successfully fetched latest release tag: $latest_tag"
@@ -111,7 +108,6 @@ jobs:
               fi
             fi
           done
-
           if [ $retry_count -eq $API_RETRY_COUNT ] && [ "$http_code" != "200" ] && [ "$http_code" != "404" ]; then
             echo "❌ Failed to fetch latest release after $API_RETRY_COUNT attempts"
             echo "🚀 Proceeding with build as fallback"
@@ -120,14 +116,11 @@ jobs:
             echo "build_reason=api_failure_fallback" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-
           current_hash="${{ steps.commit_info.outputs.short_hash }}"
-
           echo "📊 Comparison results:"
           echo "  Latest release tag: $latest_tag"
           echo "  Current short hash: $current_hash"
           echo "  Commit date: ${{ steps.commit_info.outputs.commit_date }}"
-
           if [ "$latest_tag" = "none" ]; then
             echo "🆕 No previous releases found - this will be the first release"
             echo "build_needed=true" >> "$GITHUB_OUTPUT"
@@ -144,6 +137,23 @@ jobs:
             echo "is_first_release=false" >> "$GITHUB_OUTPUT"
             echo "build_reason=no_changes" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Download prebuilt MPV/FFmpeg AARs
+        if: steps.check_build.outputs.build_needed == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: fongmi-aars
+          path: src/app/libs
+          run-id: ${{ inputs.aar_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify AARs are in src/app/libs
+        if: steps.check_build.outputs.build_needed == 'true'
+        run: |
+          ls -lh src/app/libs/
+          test -f src/app/libs/lib-decoder-ffmpeg-release.aar || { echo "❌ lib-decoder-ffmpeg-release.aar missing from src/app/libs"; exit 1; }
+          test -f src/app/libs/lib-mpvplayer-release.aar || { echo "❌ lib-mpvplayer-release.aar missing from src/app/libs"; exit 1; }
+          echo "✅ Both prebuilt AARs are in src/app/libs"
 
       - name: Set up JDK 17
         if: steps.check_build.outputs.build_needed == 'true'
@@ -189,14 +199,12 @@ jobs:
       - name: Prepare Android local.properties
         if: steps.check_build.outputs.build_needed == 'true'
         run: |
-          echo "📝 Preparing Android local.properties for CI..."
-
+          echo "Preparing Android local.properties for CI..."
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           if [ -z "$SDK_DIR" ]; then
-            echo "❌ ANDROID_HOME / ANDROID_SDK_ROOT is not set"
+            echo "ANDROID_HOME / ANDROID_SDK_ROOT is not set"
             exit 1
           fi
-
           cat > src/local.properties <<EOF
           sdk.dir=$SDK_DIR
           storeFile=$GITHUB_WORKSPACE/keystore.jks
@@ -204,7 +212,6 @@ jobs:
           keyAlias=$KEY_ALIAS
           keyPassword=$KEY_PASSWORD
           EOF
-
           echo "✅ local.properties created successfully"
 
       - name: Build release APKs
@@ -214,17 +221,11 @@ jobs:
         run: |
           echo "🔨 Building release APKs..."
           cd src
-
-          # Verify required secrets are available
           if [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
             echo "❌ Required signing secrets are missing"
             exit 1
           fi
-
-          # Make gradlew executable
-          chmod +x gradlew
-
-          # Build release APK with signing
+          chmod +x ./gradlew
           ./gradlew assembleRelease \
             -Pandroid.injected.signing.store.file="$GITHUB_WORKSPACE/keystore.jks" \
             -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
@@ -232,7 +233,6 @@ jobs:
             -Pandroid.injected.signing.key.password="$KEY_PASSWORD" \
             --no-daemon \
             --stacktrace
-            
           echo "✅ APK build completed successfully"
 
       - name: Clean up keystore
@@ -250,15 +250,17 @@ jobs:
           tag_name: ${{ steps.commit_info.outputs.short_hash }}
           name: "FongMi TV APK Release ${{ steps.commit_info.outputs.short_hash }}"
           body: |
+            FongMi TV APK Release for commit ${{ steps.commit_info.outputs.short_hash }}
+
             📱 **Build Information:**
             - **Commit Hash:** [`${{ steps.commit_info.outputs.short_hash }}`](https://github.com/${{ env.SOURCE_REPO }}/commit/${{ steps.commit_info.outputs.full_hash }})
             - **Commit Date:** ${{ steps.commit_info.outputs.commit_date }}
             - **Build Reason:** ${{ steps.check_build.outputs.build_reason }}
 
             📦 **Downloads:**
-            APK files are attached to this release. Choose the appropriate variant for your device.
-
-          files: src/**/build/outputs/apk/**/release/*.apk
+            APK files are attached to this release. Please download and install the APK for your device.
+          files: |
+            src/**/build/outputs/apk/**/release/*.apk
           draft: false
           prerelease: false
         env:
@@ -267,44 +269,28 @@ jobs:
       - name: Build Summary
         if: always()
         run: |
-          echo "📋 **Build Summary**"
-          echo "════════════════════════════════════════"
-          echo "🏗️ **Workflow Information:**"
-          echo "    Repository: ${{ github.repository }}"
-          echo "    Workflow: ${{ github.workflow }}"
-          echo "    Run ID: ${{ github.run_id }}"
-          echo "    Trigger: ${{ github.event_name }}"
-          echo "    Runner OS: ${{ runner.os }}"
-          echo ""
-          echo "📊 **Source Code Information:**"
-          echo "    Source Repository: ${{ env.SOURCE_REPO }}"
-          echo "    Source Branch: ${{ env.SOURCE_BRANCH }}"
-          echo "    Short Hash: ${{ steps.commit_info.outputs.short_hash }}"
-          echo "    Full Hash: ${{ steps.commit_info.outputs.full_hash }}"
-          echo "    Commit Date: ${{ steps.commit_info.outputs.commit_date }}"
-          echo ""
-          echo "🚀 **Build Status:**"
-          if [ "${{ steps.check_build.outputs.build_needed }}" = "true" ]; then
-            echo "    Build Attempted: ✅ Yes"
-            echo "    Reason: ${{ steps.check_build.outputs.build_reason }}"
-            if [ "${{ steps.check_build.outputs.is_first_release }}" = "true" ]; then
-              echo "    Type: 🎉 First Release"
-            else
-              echo "    Type: 📦 Update Release"
-            fi
-            
-            # Check APK build result
-            if [ "${{ steps.build_apks.outcome }}" = "success" ]; then
-              echo "    APK Build: ✅ Succeeded"
-              echo "    Release: ✅ Created Successfully"
-              echo "    Tag: ${{ steps.commit_info.outputs.short_hash }}"
-            else
-              echo "    APK Build: ⚠️ Failed (upstream source issue)"
-              echo "    Release: ⏭️ Skipped due to build failure"
-              echo "    Note: The upstream FongMi/TV repository may have build issues"
-            fi
+          echo "## 📊 Build Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "### 📦 Source Information" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Source Repository:** ${{ env.SOURCE_REPO }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Source Branch:** ${{ env.SOURCE_BRANCH }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Commit Hash:** ${{ steps.commit_info.outputs.short_hash }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Commit Date:** ${{ steps.commit_info.outputs.commit_date }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Build Needed:** ${{ steps.check_build.outputs.build_needed }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Build Reason:** ${{ steps.check_build.outputs.build_reason }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "${{ steps.build_apks.outcome }}" == "success" ]]; then
+            echo "### ✅ APK Build: Success" >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "${{ steps.build_apks.outcome }}" == "failure" ]]; then
+            echo "### ❌ APK Build: Failed (upstream source issue)" >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "${{ steps.build_apks.outcome }}" == "skipped" ]]; then
+            echo "### ⏭️ APK Build: Skipped" >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "    Status: ⏭️ Build Skipped"
-            echo "    Reason: ${{ steps.check_build.outputs.build_reason }}"
+            echo "### ❓ APK Build: Unknown (${{ steps.build_apks.outcome }})" >> "$GITHUB_STEP_SUMMARY"
           fi
-          echo "════════════════════════════════════════"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "${{ steps.build_apks.outcome }}" == "success" ]]; then
+            echo "### 🚀 Release: Created (${{ steps.commit_info.outputs.short_hash }})" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### ⏭️ Release: Skipped due to build failure" >> "$GITHUB_STEP_SUMMARY"
+          fi
