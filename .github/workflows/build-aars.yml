@@ -9,6 +9,10 @@ name: Build FongMi AARs
 # FongMi/TV buildSrc MpvNativeLibraries (no split ffmpeg libs).
 # FfmpegMotionInterpolationController.java is added to decoder_ffmpeg
 # (it is missing from the backup but required by FongMi/TV 5.9.3).
+# NOTE: no android-actions/setup-android step: v3 fails on this runner
+# because it tries to install the obsolete 'tools' package
+# (sdkmanager: Warning: Failed to find package 'tools'). The runner's
+# pre-installed Android SDK (ANDROID_HOME) and its sdkmanager are used.
 
 on:
   workflow_dispatch:
@@ -106,11 +110,14 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-      - name: Install NDK 29, CMake 3.22.1, platform 36
+      - name: Install NDK 29, CMake 3.22.1, platform 36 (runner SDK)
         run: |
-          echo y | sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865" "cmake;3.22.1"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKMANAGER" ] || SDKMANAGER="$(command -v sdkmanager)"
+          echo "sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865" "cmake;3.22.1"
           echo "ANDROID_HOME=$ANDROID_HOME"
           java -version
           ls "$ANDROID_HOME/ndk/29.0.14206865" | head -5
