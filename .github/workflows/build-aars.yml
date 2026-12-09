@@ -1,8 +1,19 @@
 name: Build FongMi AARs
 
-# Builds lib-decoder-ffmpeg-release.aar and lib-mpvplayer-release.aar from
-# the backed-up FongMi Media3 fork (bkhq/tvbox backup/media) with the
-# freshly built mpv native libraries (mpv-android-fongmi artifact).
+
+# Builds all 20 Media3 AARs listed in move.txt from the backed-up FongMi
+# Media3 fork (bkhq/tvbox backup/media) with the freshly built mpv native
+# libraries (mpv-android-fongmi artifact). This is the same set the
+# backup's own build-aars.sh builds and copies into app/libs: the app
+# (app/build.gradle) takes all of them via fileTree(dir: "libs").
+# Only building lib-decoder-ffmpeg and lib-mpvplayer is NOT enough:
+# main build run 48258286425 failed at
+# :app:dataBindingGenBaseClassesLeanbackRelease with
+# "Cannot find resource: id exo_duration", because the app's leanback
+# layout exo_player_seek_view.xml references @id/exo_duration, which is
+# defined in lib-ui (libraries/ui/src/main/res/values/ids.xml) and used
+# by androidx.media3.ui. lib-ui-release.aar (and the other Media3
+# library AARs the app compiles against) must be in app/libs too.
 # The ffmpeg JNI is re-linked against the single shared libffmpeg.so
 # (FFmpeg 9.1, from the mpv build) instead of the split libav*.so files
 # that the 2-month-old backup still references, to satisfy
@@ -24,6 +35,7 @@ name: Build FongMi AARs
 # partially downloaded dependencies accumulate across runs instead of
 # being re-downloaded from scratch each time.
 
+
 on:
   workflow_dispatch:
     inputs:
@@ -31,6 +43,7 @@ on:
         description: "MPV native build run id (default 48239969401)"
         required: true
         default: "48239969401"
+
 
 jobs:
   build-aars:
@@ -137,47 +150,55 @@ jobs:
           echo "sdkmanager: $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865" "cmake;3.22.1"
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          java -version
-          ls "$ANDROID_HOME/ndk/29.0.14206865" | head -5
-          ls "$ANDROID_HOME/cmake/3.22.1/bin" | head -5
-      - name: Build the two AARs
+      - name: Build all AARs from move.txt
         run: |
+          set -e
           cd tvbox/backup/media
-          # Maven Central can rate-limit (HTTP 429) plugin/dependency
-          # downloads; retry the build a few times before giving up.
-          for ATTEMPT in 1 2 3 4 5; do
-            if bash ./gradlew --no-daemon --console=plain :lib-decoder-ffmpeg:assembleRelease :lib-mpvplayer:assembleRelease; then
-              echo "Gradle build succeeded on attempt $ATTEMPT"
-              break
+          TASKS=()
+          while IFS= read -r name || [ -n "$name" ]; do
+            name="${name%$'\r'}"
+            [ -z "$name" ] && continue
+            TASKS+=(":${name%-release.aar}:assembleRelease")
+          done < move.txt
+          echo "tasks: ${TASKS[*]}"
+          for attempt in 1 2 3 4 5; do
+            echo "Gradle attempt $attempt/5"
+            if bash ./gradlew --no-daemon --console=plain "${TASKS[@]}"; then
+              echo "Gradle build succeeded on attempt $attempt"
+              exit 0
             fi
-            echo "Gradle build attempt $ATTEMPT failed"
-            if [ "$ATTEMPT" = "5" ]; then echo "Gradle build failed after 5 attempts"; exit 1; fi
+            echo "Gradle attempt $attempt failed; sleeping 300s before retry"
             sleep 300
           done
+          echo "Gradle build failed after 5 attempts"
+          exit 1
       - name: Collect AARs
         run: |
           set -e
           mkdir -p aars
-          echo "--- all aar files produced ---"
-          find tvbox/backup/media/libraries -name '*.aar' | sort
-          FFMPEG_AAR=$(find tvbox/backup/media/libraries/decoder_ffmpeg -name '*.aar' 2>/dev/null | grep 'outputs/aar/' | head -n 1)
-          [ -n "$FFMPEG_AAR" ] || FFMPEG_AAR=$(find tvbox/backup/media/libraries/decoder_ffmpeg -name '*.aar' 2>/dev/null | head -n 1)
-          MPV_AAR=$(find tvbox/backup/media/libraries/mpvplayer -name '*.aar' 2>/dev/null | grep 'outputs/aar/' | head -n 1)
-          [ -n "$MPV_AAR" ] || MPV_AAR=$(find tvbox/backup/media/libraries/mpvplayer -name '*.aar' 2>/dev/null | head -n 1)
-          test -n "$FFMPEG_AAR" || { echo "FAIL: no ffmpeg aar found"; exit 1; }
-          test -n "$MPV_AAR" || { echo "FAIL: no mpv aar found"; exit 1; }
-          echo "ffmpeg aar: $FFMPEG_AAR"
-          echo "mpv aar: $MPV_AAR"
-          cp "$FFMPEG_AAR" aars/lib-decoder-ffmpeg-release.aar
-          cp "$MPV_AAR" aars/lib-mpvplayer-release.aar
+          find tvbox/backup/media/libraries -path '*/buildout/outputs/aar/lib-*-release.aar' -exec cp {} aars/ \;
+          echo "--- collected ---"
           ls -lh aars/
+          echo "--- checking against move.txt ---"
+          MISSING=0
+          while IFS= read -r name || [ -n "$name" ]; do
+            name="${name%$'\r'}"
+            [ -z "$name" ] && continue
+            if [ ! -f "aars/$name" ]; then echo "FAIL: missing aar $name"; MISSING=1; fi
+          done < tvbox/backup/media/move.txt
+          [ "$MISSING" = "0" ] || { echo "FAIL: some aars from move.txt are missing"; exit 1; }
+          echo "all aars from move.txt collected: $(ls aars/*.aar | wc -l)"
       - name: Verify AARs
         run: |
           set -u
           FAIL=0
           SPLIT="libavcodec.so libavdevice.so libavfilter.so libavformat.so libavutil.so libswresample.so libswscale.so"
           rm -rf /tmp/aarcheck && mkdir -p /tmp/aarcheck
+          echo "--- move.txt completeness ---"
+          for NAME in $(cat tvbox/backup/media/move.txt); do
+            test -f "aars/$NAME" || { echo "FAIL: aars/$NAME missing"; FAIL=1; }
+          done
+          echo "aar count: $(ls aars/*.aar | wc -l)"
           for AAR in aars/lib-decoder-ffmpeg-release.aar aars/lib-mpvplayer-release.aar; do
             NAME=$(basename "$AAR")
             D="/tmp/aarcheck/$NAME"
@@ -222,6 +243,17 @@ jobs:
             if ! readelf -d "$MD/jni/$ABI/libplayer.so" | grep -q "NEEDED.*libffmpeg.so"; then echo "FAIL: $ABI/libplayer.so missing NEEDED libffmpeg.so"; FAIL=1; fi
             if ! readelf -d "$MD/jni/$ABI/libmpv.so" | grep -q "NEEDED.*libffmpeg.so"; then echo "FAIL: $ABI/libmpv.so missing NEEDED libffmpeg.so"; FAIL=1; fi
           done
+          echo "--- lib-ui aar (provides exo_duration / media3-ui) ---"
+          if [ -f aars/lib-ui-release.aar ]; then
+            mkdir -p /tmp/aarcheck/lib-ui-release.aar
+            unzip -q aars/lib-ui-release.aar -d /tmp/aarcheck/lib-ui-release.aar
+            unzip -p aars/lib-ui-release.aar R.txt | grep -q "id exo_duration" || { echo "FAIL: lib-ui aar R.txt missing id exo_duration"; FAIL=1; }
+            unzip -p aars/lib-ui-release.aar R.txt | grep -q "id exo_position" || { echo "FAIL: lib-ui aar R.txt missing id exo_position"; FAIL=1; }
+            unzip -l /tmp/aarcheck/lib-ui-release.aar/classes.jar | grep -q "androidx/media3/ui/PlayerControlView.class" || { echo "FAIL: lib-ui classes.jar missing PlayerControlView"; FAIL=1; }
+            echo "lib-ui aar: exo_duration/exo_position ids and PlayerControlView present"
+          else
+            echo "FAIL: lib-ui-release.aar missing"; FAIL=1
+          fi
           if [ "$FAIL" != "0" ]; then echo "AAR VERIFICATION FAILED"; exit 1; fi
           echo "AAR VERIFICATION PASSED"
       - name: Upload AARs
