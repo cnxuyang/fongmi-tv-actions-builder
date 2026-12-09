@@ -19,7 +19,9 @@ classes:
     getSubtitleTrackInfo() already compiled in #12);
   - PlayerTransferState.PlaybackSettings (nested): static fromPlayer(Player,
     SubtitleOffsets) -> PlaybackSettings and applyTo(Player,
-    Consumer<SubtitleOffsets>) -> void, called by PlayerManager;
+    Consumer<SubtitleOffsets>) -> void, called by PlayerManager
+    (SubtitleOffsets lives in androidx.media3.common.text, so the inserted
+    methods use that fully qualified name);
   - TimeshiftTimeline: the (Clock) constructor plus start(MediaItem),
     clear(), isReplaying(), onSourceRestart(), updateWindow(long, long),
     getDurationMs(), getPositionMs(Player), projectState(Player, State),
@@ -189,14 +191,14 @@ def main():
         "onResult) {}\n")
     insert_into_nested(
         transfer, "PlaybackSettings",
-        "fromPlayer(Player player, SubtitleOffsets offsets)",
+        "fromPlayer(Player player, androidx.media3.common.text.SubtitleOffsets offsets)",
         "\n        public static PlaybackSettings fromPlayer(Player player,"
-        " SubtitleOffsets offsets) { return null; }\n")
+        " androidx.media3.common.text.SubtitleOffsets offsets) { return null; }\n")
     insert_into_nested(
         transfer, "PlaybackSettings",
-        "applyTo(Player player, java.util.function.Consumer<SubtitleOffsets>",
+        "applyTo(Player player, java.util.function.Consumer<androidx.media3.common.text.SubtitleOffsets>",
         "\n        public void applyTo(Player player, java.util.function."
-        "Consumer<SubtitleOffsets> subtitleOffsetsSetter) {}\n")
+        "Consumer<androidx.media3.common.text.SubtitleOffsets> subtitleOffsetsSetter) {}\n")
     insert_member(
         timeshift, "TimeshiftTimeline(androidx.media3.common.util.Clock",
         "\n    public TimeshiftTimeline(androidx.media3.common.util.Clock "
@@ -306,9 +308,9 @@ def main():
         (mpv, "isExternalAudioTrack("),
         (mpv, "setStartupScripts(java.util.List<java.io.File> scripts, "
               "java.util.function.BiConsumer<java.io.File, Boolean>"),
-        (transfer, "fromPlayer(Player player, SubtitleOffsets offsets)"),
+        (transfer, "fromPlayer(Player player, androidx.media3.common.text.SubtitleOffsets offsets)"),
         (transfer, "applyTo(Player player, "
-                   "java.util.function.Consumer<SubtitleOffsets>"),
+                   "java.util.function.Consumer<androidx.media3.common.text.SubtitleOffsets>"),
         (timeshift, "TimeshiftTimeline(androidx.media3.common.util.Clock"),
         (timeshift, "void start(androidx.media3.common.MediaItem"),
         (timeshift, "void clear()"),
