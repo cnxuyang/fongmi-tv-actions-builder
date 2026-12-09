@@ -1,0 +1,185 @@
+name: Build FongMi AARs
+
+# Builds lib-decoder-ffmpeg-release.aar and lib-mpvplayer-release.aar from
+# the backed-up FongMi Media3 fork (bkhq/tvbox backup/media) with the
+# freshly built mpv native libraries (mpv-android-fongmi artifact).
+# The ffmpeg JNI is re-linked against the single shared libffmpeg.so
+# (FFmpeg 9.1, from the mpv build) instead of the split libav*.so files
+# that the 2-month-old backup still references, to satisfy
+# FongMi/TV buildSrc MpvNativeLibraries (no split ffmpeg libs).
+# FfmpegMotionInterpolationController.java is added to decoder_ffmpeg
+# (it is missing from the backup but required by FongMi/TV 5.9.3).
+
+on:
+  workflow_dispatch:
+    inputs:
+      mpv_run_id:
+        description: "MPV native build run id (default 48239969401)"
+        required: true
+        default: "48239969401"
+
+jobs:
+  build-aars:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download mpv artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: mpv-android-fongmi
+          path: mpv-native
+          run-id: ${{ inputs.mpv_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Checkout backed-up FongMi Media3 (bkhq/tvbox backup/media)
+        uses: actions/checkout@v4
+        with:
+          repository: bkhq/tvbox
+          ref: main
+          path: tvbox
+          fetch-depth: 1
+          sparse-checkout: |
+            backup/media
+          sparse-checkout-cone-mode: false
+      - name: Fetch FfmpegMotionInterpolationController.java (missing from backup)
+        run: |
+          set -e
+          DEST="tvbox/backup/media/libraries/decoder_ffmpeg/src/main/java/androidx/media3/decoder/ffmpeg/FfmpegMotionInterpolationController.java"
+          for BR in main master; do
+            if curl -fsSL -o /tmp/FfmpegMotionInterpolationController.java "https://raw.githubusercontent.com/zhoujck/DIY_TvBox/$BR/DIY/fongmi/app/src/main/java/androidx/media3/decoder/ffmpeg/FfmpegMotionInterpolationController.java"; then
+              echo "downloaded from branch $BR"
+              break
+            fi
+          done
+          test -s /tmp/FfmpegMotionInterpolationController.java || { echo "FAIL: could not download FfmpegMotionInterpolationController.java"; exit 1; }
+          grep -q "class FfmpegMotionInterpolationController" /tmp/FfmpegMotionInterpolationController.java || { echo "FAIL: downloaded file is not FfmpegMotionInterpolationController"; exit 1; }
+          cp /tmp/FfmpegMotionInterpolationController.java "$DEST"
+          ls -l "$DEST"
+      - name: Replace native libs and patch ffmpeg CMakeLists for shared libffmpeg.so
+        run: |
+          set -e
+          python3 - <<'PY'
+          import os, re, shutil
+          mpv_base = "mpv-native"
+          media = "tvbox/backup/media"
+          for abi in ("arm64-v8a", "armeabi-v7a"):
+              dst = os.path.join(media, "libraries/mpvplayer/src/main/jniLibs", abi)
+              for name in ("libmpv.so", "libplayer.so", "libc++_shared.so"):
+                  src = os.path.join(mpv_base, abi, name)
+                  assert os.path.isfile(src), "missing fresh " + abi + "/" + name
+                  shutil.copyfile(src, os.path.join(dst, name))
+              ff = os.path.join(dst, "libffmpeg.so")
+              if os.path.exists(ff):
+                  os.remove(ff)
+          for abi in ("arm64-v8a", "armeabi-v7a"):
+              d = os.path.join(media, "libraries/decoder_ffmpeg/src/main/jniLibs", abi)
+              for name in ("libavcodec.so", "libavdevice.so", "libavfilter.so", "libavformat.so", "libavutil.so", "libswresample.so", "libswscale.so"):
+                  p = os.path.join(d, name)
+                  if os.path.exists(p):
+                      os.remove(p)
+              src = os.path.join(mpv_base, abi, "libffmpeg.so")
+              assert os.path.isfile(src), "missing fresh " + abi + "/libffmpeg.so"
+              shutil.copyfile(src, os.path.join(d, "libffmpeg.so"))
+          cmake = os.path.join(media, "libraries/decoder_ffmpeg/src/main/jni/CMakeLists.txt")
+          text = open(cmake, encoding="utf-8").read()
+          pat_foreach = re.compile(r'foreach\(ffmpeg_lib avutil swresample avcodec avformat\).*?endforeach\(\)', re.DOTALL)
+          repl_foreach = ('set(ffmpeg_lib_file_path ${ffmpeg_binaries}/libffmpeg.so)\n'
+                          'if(NOT EXISTS "${ffmpeg_lib_file_path}")\n'
+                          '    message(FATAL_ERROR "Missing FFmpeg library for ${ANDROID_ABI}: ${ffmpeg_lib_file_path}")\n'
+                          'endif()\n'
+                          'add_library(ffmpeg SHARED IMPORTED)\n'
+                          'set_target_properties(ffmpeg PROPERTIES IMPORTED_LOCATION ${ffmpeg_lib_file_path})')
+          text, n1 = pat_foreach.subn(repl_foreach, text, count=1)
+          assert n1 == 1, "ffmpeg foreach block not found in CMakeLists"
+          pat_link = re.compile(r'PRIVATE swresample\s+PRIVATE avcodec\s+PRIVATE avformat\s+PRIVATE avutil')
+          text, n2 = pat_link.subn('PRIVATE ffmpeg', text, count=1)
+          assert n2 == 1, "split-lib link block not found in CMakeLists"
+          open(cmake, "w", encoding="utf-8").write(text)
+          print("patched CMakeLists: foreach->aggregate (n1=1), link->ffmpeg (n2=1)")
+          PY
+          echo "--- mpvplayer jniLibs ---"
+          find tvbox/backup/media/libraries/mpvplayer/src/main/jniLibs -type f | sort
+          echo "--- decoder_ffmpeg jniLibs ---"
+          find tvbox/backup/media/libraries/decoder_ffmpeg/src/main/jniLibs -type f | sort
+          echo "--- decoder_ffmpeg java (ffmpeg pkg) ---"
+          ls tvbox/backup/media/libraries/decoder_ffmpeg/src/main/java/androidx/media3/decoder/ffmpeg/
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install NDK 29, CMake 3.22.1, platform 36
+        run: |
+          echo y | sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865" "cmake;3.22.1"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          java -version
+          ls "$ANDROID_HOME/ndk/29.0.14206865" | head -5
+          ls "$ANDROID_HOME/cmake/3.22.1/bin" | head -5
+      - name: Build the two AARs
+        run: |
+          cd tvbox/backup/media
+          bash ./gradlew --no-daemon --console=plain :lib-decoder-ffmpeg:assembleRelease :lib-mpvplayer:assembleRelease
+      - name: Collect AARs
+        run: |
+          mkdir -p aars
+          cp tvbox/backup/media/libraries/decoder_ffmpeg/build/outputs/aar/lib-decoder-ffmpeg-release.aar aars/
+          cp tvbox/backup/media/libraries/mpvplayer/build/outputs/aar/lib-mpvplayer-release.aar aars/
+          ls -lh aars/
+      - name: Verify AARs
+        run: |
+          set -u
+          FAIL=0
+          SPLIT="libavcodec.so libavdevice.so libavfilter.so libavformat.so libavutil.so libswresample.so libswscale.so"
+          rm -rf /tmp/aarcheck && mkdir -p /tmp/aarcheck
+          for AAR in aars/lib-decoder-ffmpeg-release.aar aars/lib-mpvplayer-release.aar; do
+            NAME=$(basename "$AAR")
+            D="/tmp/aarcheck/$NAME"
+            mkdir -p "$D"
+            unzip -q "$AAR" -d "$D"
+            echo "=== $NAME ==="
+            unzip -l "$AAR"
+            echo "--- jni libs ---"
+            find "$D/jni" -type f | sort
+            echo "--- key classes in classes.jar ---"
+            unzip -l "$D/classes.jar" | grep -E "MpvLibrary|MpvPlayer|MpvPlayerConfig|MpvAndroidOptions|MpvDecoderMode|MpvConfigFileInspector|MpvEdl|MpvSubtitleContentLoader|MpvVideoEqualizer|FfmpegLibrary|FfmpegAudioRenderer|FfmpegVideoRenderer|FfmpegMotionInterpolationController|MPVLib" || echo "(key-class grep found nothing)"
+            echo "--- manifest ---"
+            AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+            if [ -x "$AAPT" ]; then "$AAPT" dump xmltree "$D/AndroidManifest.xml" | grep -iE "minSdkVersion|targetSdkVersion|package" || true; else echo "aapt not found"; fi
+          done
+          FD="/tmp/aarcheck/lib-decoder-ffmpeg-release.aar"
+          for ABI in arm64-v8a armeabi-v7a; do
+            test -f "$FD/jni/$ABI/libffmpegJNI.so" || { echo "FAIL: ffmpeg aar missing $ABI/libffmpegJNI.so"; FAIL=1; }
+            test -f "$FD/jni/$ABI/libffmpeg.so" || { echo "FAIL: ffmpeg aar missing $ABI/libffmpeg.so"; FAIL=1; }
+            for S in $SPLIT; do
+              if [ -e "$FD/jni/$ABI/$S" ]; then echo "FAIL: ffmpeg aar contains split lib $ABI/$S"; FAIL=1; fi
+            done
+            if ! readelf -d "$FD/jni/$ABI/libffmpegJNI.so" | grep -q "NEEDED.*libffmpeg.so"; then echo "FAIL: $ABI/libffmpegJNI.so missing NEEDED libffmpeg.so"; FAIL=1; fi
+            for S in $SPLIT; do
+              if readelf -d "$FD/jni/$ABI/libffmpegJNI.so" | grep -q "NEEDED.*$S"; then echo "FAIL: $ABI/libffmpegJNI.so links split lib $S"; FAIL=1; fi
+              if readelf -d "$FD/jni/$ABI/libffmpeg.so" | grep -q "NEEDED.*$S"; then echo "FAIL: $ABI/libffmpeg.so links split lib $S"; FAIL=1; fi
+            done
+            if cmp -s "$FD/jni/$ABI/libffmpeg.so" "mpv-native/$ABI/libffmpeg.so"; then echo "ffmpeg aar $ABI: libffmpeg.so identical to mpv artifact: YES"; else echo "FAIL: $ABI/libffmpeg.so in ffmpeg aar differs from mpv artifact"; FAIL=1; fi
+            echo "--- $ABI libffmpegJNI.so DT_NEEDED ---"
+            readelf -d "$FD/jni/$ABI/libffmpegJNI.so" | grep -E "NEEDED|SONAME" || true
+          done
+          MD="/tmp/aarcheck/lib-mpvplayer-release.aar"
+          for ABI in arm64-v8a armeabi-v7a; do
+            for N in libmpv.so libplayer.so libc++_shared.so; do
+              test -f "$MD/jni/$ABI/$N" || { echo "FAIL: mpv aar missing $ABI/$N"; FAIL=1; }
+            done
+            if [ -e "$MD/jni/$ABI/libffmpeg.so" ]; then echo "FAIL: mpv aar must not contain libffmpeg.so ($ABI)"; FAIL=1; fi
+            for S in $SPLIT; do
+              if [ -e "$MD/jni/$ABI/$S" ]; then echo "FAIL: mpv aar contains split lib $ABI/$S"; FAIL=1; fi
+            done
+            if ! readelf -d "$MD/jni/$ABI/libplayer.so" | grep -q "NEEDED.*libmpv.so"; then echo "FAIL: $ABI/libplayer.so missing NEEDED libmpv.so"; FAIL=1; fi
+            if ! readelf -d "$MD/jni/$ABI/libplayer.so" | grep -q "NEEDED.*libffmpeg.so"; then echo "FAIL: $ABI/libplayer.so missing NEEDED libffmpeg.so"; FAIL=1; fi
+            if ! readelf -d "$MD/jni/$ABI/libmpv.so" | grep -q "NEEDED.*libffmpeg.so"; then echo "FAIL: $ABI/libmpv.so missing NEEDED libffmpeg.so"; FAIL=1; fi
+          done
+          if [ "$FAIL" != "0" ]; then echo "AAR VERIFICATION FAILED"; exit 1; fi
+          echo "AAR VERIFICATION PASSED"
+      - name: Upload AARs
+        uses: actions/upload-artifact@v4
+        with:
+          name: fongmi-aars
+          path: aars/*.aar
+          if-no-files-found: error
