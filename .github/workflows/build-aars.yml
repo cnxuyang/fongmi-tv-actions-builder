@@ -14,8 +14,8 @@ name: Build FongMi AARs
 # (sdkmanager: Warning: Failed to find package 'tools'). The runner's
 # pre-installed Android SDK (ANDROID_HOME) and its sdkmanager are used.
 # NOTE: the AAR output path is located with find, not hardcoded:
-# Gradle 9.1.0 / AGP 9.5.3 built both AARs (bundleReleaseAar ran) but
-# lib-decoder-ffmpeg-release.aar was not at build/outputs/aar/.
+# the backup's build-logic puts AARs under 'buildout/outputs/aar/',
+# not 'build/outputs/aar/' (found in run 48249047592).
 # NOTE: the Gradle build retries up to 3 times: Maven Central rate-
 # limited run 48247846395 with HTTP 429 resolving Kotlin 2.2.0
 # (kotlin-stdlib / kotlin-gradle-plugin) -- transient, not a code issue.
@@ -148,10 +148,10 @@ jobs:
           mkdir -p aars
           echo "--- all aar files produced ---"
           find tvbox/backup/media/libraries -name '*.aar' | sort
-          FFMPEG_AAR=$(find tvbox/backup/media/libraries/decoder_ffmpeg/build/outputs/aar -name '*.aar' 2>/dev/null | head -n 1)
-          [ -n "$FFMPEG_AAR" ] || FFMPEG_AAR=$(find tvbox/backup/media/libraries/decoder_ffmpeg/build -name '*.aar' 2>/dev/null | head -n 1)
-          MPV_AAR=$(find tvbox/backup/media/libraries/mpvplayer/build/outputs/aar -name '*.aar' 2>/dev/null | head -n 1)
-          [ -n "$MPV_AAR" ] || MPV_AAR=$(find tvbox/backup/media/libraries/mpvplayer/build -name '*.aar' 2>/dev/null | head -n 1)
+          FFMPEG_AAR=$(find tvbox/backup/media/libraries/decoder_ffmpeg -name '*.aar' 2>/dev/null | grep 'outputs/aar/' | head -n 1)
+          [ -n "$FFMPEG_AAR" ] || FFMPEG_AAR=$(find tvbox/backup/media/libraries/decoder_ffmpeg -name '*.aar' 2>/dev/null | head -n 1)
+          MPV_AAR=$(find tvbox/backup/media/libraries/mpvplayer -name '*.aar' 2>/dev/null | grep 'outputs/aar/' | head -n 1)
+          [ -n "$MPV_AAR" ] || MPV_AAR=$(find tvbox/backup/media/libraries/mpvplayer -name '*.aar' 2>/dev/null | head -n 1)
           test -n "$FFMPEG_AAR" || { echo "FAIL: no ffmpeg aar found"; exit 1; }
           test -n "$MPV_AAR" || { echo "FAIL: no mpv aar found"; exit 1; }
           echo "ffmpeg aar: $FFMPEG_AAR"
