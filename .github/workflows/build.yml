@@ -290,6 +290,15 @@ jobs:
           print("DefaultRenderersFactory patched")
           PY
           python3 ../merge_toml.py
+          # The media modules compile against compileSdk 36 (their catalog's
+          # compileSdkVersion), but their okhttp-android 5.5.1 dependency
+          # requires compileSdk 37+ (build #7 failed at
+          # :lib-ui:checkReleaseAarMetadata). Raise it to 37, matching the
+          # app's compileSdk; this only affects compile time, not minSdk or
+          # targetSdk, so Android 6.0 compatibility is unchanged.
+          sed -i -E 's/^(compileSdkVersion[[:space:]]*=[[:space:]]*)"?36"?/\1"37"/' gradle/libs.versions.toml
+          grep -qE '^compileSdkVersion[[:space:]]*=[[:space:]]*"37"' gradle/libs.versions.toml || { echo "❌ compileSdkVersion was not raised to 37"; exit 1; }
+          echo "media compileSdkVersion is now 37"
           grep -E "^(minSdk|compileSdk|targetSdk)" gradle/libs.versions.toml || true
           sed -i '/testImplementation/d' ../media/libraries/*/build.gradle.kts || true
           sed -i '/androidTestImplementation/d' ../media/libraries/*/build.gradle.kts || true
