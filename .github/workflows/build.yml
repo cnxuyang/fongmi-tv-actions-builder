@@ -9,9 +9,13 @@ on:
         default: false
         type: boolean
       aar_run_id:
-        description: "Build FongMi AARs run id that produced the fongmi-aars artifact (default 48260253629)"
+        description: "Build FongMi AARs run id that produced the fongmi-aars artifact (source of libffmpegJNI.so, default 48260253629)"
         required: false
         default: "48260253629"
+      mpv_run_id:
+        description: "MPV native build run id that produced the mpv-android-fongmi artifact (default 48239969401)"
+        required: false
+        default: "48239969401"
   # schedule:
     # - cron: "0 * * * *" # Run every hour
 
@@ -138,29 +142,201 @@ jobs:
             echo "build_reason=no_changes" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Download prebuilt MPV/FFmpeg AARs
+      - name: Download MPV native libraries
+        if: steps.check_build.outputs.build_needed == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: mpv-android-fongmi
+          path: mpv-native
+          run-id: ${{ inputs.mpv_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download prebuilt FongMi AARs (libffmpegJNI.so source)
         if: steps.check_build.outputs.build_needed == 'true'
         uses: actions/download-artifact@v4
         with:
           name: fongmi-aars
-          path: src/app/libs
+          path: fongmi-aars-dl
           run-id: ${{ inputs.aar_run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Package native-only MPV/FFmpeg AARs
+        if: steps.check_build.outputs.build_needed == 'true'
+        run: |
+          set -euo pipefail
+          # The Java classes now come from the FongMi media source modules (see
+          # "Wire FongMi media" below), so these AARs only carry native libraries:
+          # lib-mpvplayer-release.aar = libmpv.so + libplayer.so + libc++_shared.so
+          # lib-decoder-ffmpeg-release.aar = libffmpeg.so + libffmpegJNI.so + libc++_shared.so
+          # (packaging script from lvsehuiyicm/TV @ 2680585692119039e44e11d74bdb4719d1844191).
+          # libffmpegJNI.so is taken from the already-verified fongmi-aars build
+          # (FongMi decoder_ffmpeg JNI, linked against the unified libffmpeg.so),
+          # not rebuilt from upstream Media3 sources.
+          mkdir -p ffmpeg-jni/arm64-v8a ffmpeg-jni/armeabi-v7a
+          for abi in arm64-v8a armeabi-v7a; do
+            unzip -p fongmi-aars-dl/lib-decoder-ffmpeg-release.aar "jni/$abi/libffmpegJNI.so" > "ffmpeg-jni/$abi/libffmpegJNI.so"
+          done
+          ls -lh ffmpeg-jni/arm64-v8a/ ffmpeg-jni/armeabi-v7a/
+          curl -fsSL -o make_mpv_aars.py "https://raw.githubusercontent.com/lvsehuiyicm/TV/2680585692119039e44e11d74bdb4719d1844191/.github/scripts/make_mpv_aars.py"
+          grep -q "Package mpv/ffmpeg native shared libraries" make_mpv_aars.py
+          mkdir -p src/app/libs
+          python3 make_mpv_aars.py --libs-dir mpv-native --jni-dir ffmpeg-jni --out-dir src/app/libs
+          ls -lh src/app/libs/
 
       - name: Verify AARs are in src/app/libs
         if: steps.check_build.outputs.build_needed == 'true'
         run: |
+          set -euo pipefail
           ls -lh src/app/libs/
           test -f src/app/libs/lib-decoder-ffmpeg-release.aar || { echo "❌ lib-decoder-ffmpeg-release.aar missing from src/app/libs"; exit 1; }
           test -f src/app/libs/lib-mpvplayer-release.aar || { echo "❌ lib-mpvplayer-release.aar missing from src/app/libs"; exit 1; }
-          echo "✅ Both prebuilt AARs are in src/app/libs"
+          echo "--- lib-decoder-ffmpeg-release.aar ---"
+          unzip -l src/app/libs/lib-decoder-ffmpeg-release.aar
+          echo "--- lib-mpvplayer-release.aar ---"
+          unzip -l src/app/libs/lib-mpvplayer-release.aar
+          echo "--- DT_NEEDED spot check ---"
+          tmpdir="$(mktemp -d)"
+          unzip -q -o src/app/libs/lib-mpvplayer-release.aar "jni/*" -d "$tmpdir"
+          for abi in arm64-v8a armeabi-v7a; do
+            echo "[$abi] libplayer.so must link libffmpeg.so + libmpv.so; libmpv.so must link libffmpeg.so"
+            readelf -d "$tmpdir/jni/$abi/libplayer.so" | grep -q "libffmpeg.so" || { echo "❌ libplayer.so ($abi) does not link libffmpeg.so"; exit 1; }
+            readelf -d "$tmpdir/jni/$abi/libplayer.so" | grep -q "libmpv.so" || { echo "❌ libplayer.so ($abi) does not link libmpv.so"; exit 1; }
+            readelf -d "$tmpdir/jni/$abi/libmpv.so" | grep -q "libffmpeg.so" || { echo "❌ libmpv.so ($abi) does not link libffmpeg.so"; exit 1; }
+          done
+          rm -rf "$tmpdir"
+          echo "✅ Both native-only AARs are in src/app/libs and pass the DT_NEEDED spot check"
 
-      - name: Set up JDK 17
+      - name: Wire FongMi media as source dependencies
+        if: steps.check_build.outputs.build_needed == 'true'
+        run: |
+          set -euo pipefail
+          # FongMi's private Media3 modules (mpvplayer, decoder-ffmpeg, ui, ...)
+          # are not published anywhere, so wire the yangxw8820/fongmi_media fork
+          # (branch release-1.11.0-fongmi, kept after FongMi deleted the branch)
+          # in as source modules, following the proven lvsehuiyicm/TV recipe
+          # (.github/workflows/android.yml @ 2680585692119039e44e11d74bdb4719d1844191,
+          # 202 successful runs). The missing FongMi-custom classes come from
+          # its stubs-media.zip / stubs-app.zip and the missing methods from
+          # its patch_media.py. Extra modules lib-transformer / lib-muxer /
+          # lib-effect are included because the 5.9.3 app imports transformer
+          # and muxer classes (AudioClipReader, WavMuxer, ...).
+          git clone --branch release-1.11.0-fongmi --depth 1 https://github.com/yangxw8820/fongmi_media.git media
+          curl -fsSL -o merge_toml.py "https://raw.githubusercontent.com/lvsehuiyicm/TV/2680585692119039e44e11d74bdb4719d1844191/.github/scripts/merge_toml.py"
+          curl -fsSL -o patch_media.py "https://raw.githubusercontent.com/lvsehuiyicm/TV/2680585692119039e44e11d74bdb4719d1844191/.github/scripts/patch_media.py"
+          curl -fsSL -o stubs-media.zip "https://raw.githubusercontent.com/lvsehuiyicm/TV/2680585692119039e44e11d74bdb4719d1844191/.github/stubs-media.zip"
+          curl -fsSL -o stubs-app.zip "https://raw.githubusercontent.com/lvsehuiyicm/TV/2680585692119039e44e11d74bdb4719d1844191/.github/stubs-app.zip"
+          ls -lh merge_toml.py patch_media.py stubs-media.zip stubs-app.zip
+          echo "--- stubs-media.zip contents ---"
+          unzip -l stubs-media.zip
+          echo "--- stubs-app.zip contents ---"
+          unzip -l stubs-app.zip
+          cd src
+          python3 - <<'PY'
+          import os
+          MEDIA = "../media"
+          # --- settings.gradle: includeBuild for media build-logic + kotlin plugin ---
+          settings = open("settings.gradle").read()
+          assert "pluginManagement {" in settings, "pluginManagement block not found in settings.gradle"
+          if 'includeBuild("../media/build-logic")' not in settings:
+              settings = settings.replace(
+                  "pluginManagement {",
+                  'pluginManagement {\n    includeBuild("../media/build-logic")\n    plugins { id("org.jetbrains.kotlin.android") version "2.2.0" }',
+                  1)
+          # --- settings.gradle: include the media modules (only dirs that exist) ---
+          modules = [
+              ("common", "common"), ("session", "session"), ("exoplayer", "exoplayer"),
+              ("container", "container"), ("decoder", "decoder"),
+              ("decoder-ffmpeg", "decoder_ffmpeg"), ("ui", "ui"),
+              ("ui-danmaku", "ui_danmaku"), ("database", "database"),
+              ("datasource", "datasource"), ("datasource-okhttp", "datasource_okhttp"),
+              ("datasource-cronet", "datasource_cronet"), ("extractor", "extractor"),
+              ("mpvplayer", "mpvplayer"), ("exoplayer-hls", "exoplayer_hls"),
+              ("exoplayer-dash", "exoplayer_dash"), ("exoplayer-rtsp", "exoplayer_rtsp"),
+              ("exoplayer-smoothstreaming", "exoplayer_smoothstreaming"),
+              ("effect", "effect"), ("transformer", "transformer"), ("muxer", "muxer"),
+          ]
+          added = []
+          for proj, d in modules:
+              if os.path.isdir(os.path.join(MEDIA, "libraries", d)):
+                  added.append(proj)
+                  settings += "\ninclude ':lib-%s'\nproject(':lib-%s').projectDir = new File(rootDir, '../media/libraries/%s')" % (proj, proj, d)
+              else:
+                  print("SKIP missing media module dir: libraries/%s" % d)
+          open("settings.gradle", "w").write(settings)
+          print("included media modules:", added)
+          # --- app/build.gradle: depend on the media modules ---
+          app = open("app/build.gradle").read()
+          anchor = "    coreLibraryDesugaring libs.desugar"
+          assert anchor in app, "coreLibraryDesugaring anchor not found in app/build.gradle"
+          deps = ["common", "session", "ui", "ui-danmaku", "exoplayer", "extractor",
+                  "datasource", "database", "datasource-okhttp", "datasource-cronet",
+                  "mpvplayer", "exoplayer-hls", "exoplayer-dash", "exoplayer-rtsp",
+                  "exoplayer-smoothstreaming", "transformer", "muxer"]
+          ins = "".join("    implementation project(':lib-%s')\n" % d for d in deps if d in added)
+          assert ins, "no media module deps to add"
+          app = app.replace(anchor, ins + anchor, 1)
+          open("app/build.gradle", "w").write(app)
+          print("added app deps for:", [d for d in deps if d in added])
+          # --- DefaultRenderersFactory: add the three FongMi setter stubs ---
+          drf = "../media/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/DefaultRenderersFactory.java"
+          text = open(drf).read()
+          assert "setFfmpegAudioPrefer" not in text, "DefaultRenderersFactory already patched"
+          assert text.rstrip().endswith("}"), "DefaultRenderersFactory does not end with }"
+          methods = ("  public DefaultRenderersFactory setFfmpegAudioPrefer(boolean prefer) { return this; }\n"
+                     "  public DefaultRenderersFactory setFfmpegVideoPrefer(boolean prefer) { return this; }\n"
+                     "  public DefaultRenderersFactory setEnableDv7HevcFallback(boolean enable) { return this; }\n")
+          text = text.rstrip()[:-1].rstrip() + "\n" + methods + "}\n"
+          open(drf, "w").write(text)
+          print("DefaultRenderersFactory patched")
+          PY
+          python3 ../merge_toml.py
+          grep -E "^(minSdk|compileSdk|targetSdk)" gradle/libs.versions.toml || true
+          sed -i '/testImplementation/d' ../media/libraries/*/build.gradle.kts || true
+          sed -i '/androidTestImplementation/d' ../media/libraries/*/build.gradle.kts || true
+          PB="app/src/main/java/com/github/catvod/player/PlaybackActivity.java"
+          if [ -f "$PB" ]; then
+            sed -i 's/getPlayerView()\.isDebugViewVisible()/false/g' "$PB"
+            sed -i 's/getPlayerView()\.toggleDebugView();/{}/' "$PB"
+            sed -i 's/getPlayerView()\.hideDebugView();/{}/' "$PB"
+            echo "PlaybackActivity debug-view calls removed (if any)"
+          else
+            echo "PlaybackActivity.java not found at $PB, skipping debug-view sed"
+          fi
+          python3 -m zipfile -e ../stubs-media.zip ../media/
+          python3 -m zipfile -e ../stubs-app.zip app/src/main/java/
+          python3 ../patch_media.py ../media
+          echo "--- stub files placed ---"
+          test -f ../media/libraries/common/src/main/java/androidx/media3/common/DiscMenuState.java
+          test -f ../media/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/source/EndTrimMediaSource.java
+          test -f ../media/libraries/mpvplayer/src/main/java/androidx/media3/common/audio/AudioChannelMix.java
+          test -f app/src/main/java/androidx/media3/ui/libass/LibassPlayerViewController.java
+          echo "✅ FongMi media wired as source dependencies"
+
+      - name: Set up Android NDK and CMake for media modules
+        if: steps.check_build.outputs.build_needed == 'true'
+        run: |
+          set -euo pipefail
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK_DIR" ]; then echo "ANDROID_HOME / ANDROID_SDK_ROOT is not set"; exit 1; fi
+          SDKMANAGER=""
+          for c in "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" "$SDK_DIR/cmdline-tools/bin/sdkmanager"; do
+            if [ -x "$c" ]; then SDKMANAGER="$c"; break; fi
+          done
+          if [ -z "$SDKMANAGER" ]; then SDKMANAGER=$(command -v sdkmanager || true); fi
+          if [ -z "$SDKMANAGER" ]; then echo "sdkmanager not found"; exit 1; fi
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          NEED=""
+          [ -d "$SDK_DIR/ndk/29.0.14206865" ] || NEED="$NEED ndk;29.0.14206865"
+          [ -d "$SDK_DIR/cmake/3.22.1" ] || NEED="$NEED cmake;3.22.1"
+          if [ -n "$NEED" ]; then echo "Installing:$NEED"; "$SDKMANAGER" $NEED; else echo "NDK 29.0.14206865 and CMake 3.22.1 already installed"; fi
+          ls "$SDK_DIR/ndk" "$SDK_DIR/cmake"
+
+      - name: Set up JDK 21
         if: steps.check_build.outputs.build_needed == 'true'
         uses: actions/setup-java@v5
         with:
           distribution: "temurin"
-          java-version: "17"
+          java-version: "21"
           cache: "gradle"
 
       - name: Set up Python 3.10
@@ -170,7 +346,6 @@ jobs:
           python-version: "3.10"
 
       - name: Cache Gradle dependencies
-        if: steps.check_build.outputs.build_needed == 'true'
         uses: actions/cache@v6
         with:
           path: |
@@ -199,49 +374,37 @@ jobs:
       - name: Prepare Android local.properties
         if: steps.check_build.outputs.build_needed == 'true'
         run: |
-          echo "Preparing Android local.properties for CI..."
-          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          if [ -z "$SDK_DIR" ]; then
-            echo "ANDROID_HOME / ANDROID_SDK_ROOT is not set"
-            exit 1
-          fi
+          echo "📝 Creating local.properties with signing configuration..."
           cat > src/local.properties <<EOF
-          sdk.dir=$SDK_DIR
+          sdk.dir=$ANDROID_HOME
           storeFile=$GITHUB_WORKSPACE/keystore.jks
           storePassword=$KEYSTORE_PASSWORD
           keyAlias=$KEY_ALIAS
           keyPassword=$KEY_PASSWORD
           EOF
-          echo "✅ local.properties created successfully"
+          echo "✅ local.properties created"
 
       - name: Build release APKs
         id: build_apks
         if: steps.check_build.outputs.build_needed == 'true'
         continue-on-error: true
         run: |
-          echo "🔨 Building release APKs..."
           cd src
+          echo "🔨 Building release APKs..."
+          # Verify required secrets are available
           if [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
             echo "❌ Required signing secrets are missing"
             exit 1
           fi
-          chmod +x ./gradlew
-          ./gradlew assembleRelease \
-            -Pandroid.injected.signing.store.file="$GITHUB_WORKSPACE/keystore.jks" \
-            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
-            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-            -Pandroid.injected.signing.key.password="$KEY_PASSWORD" \
-            --no-daemon \
-            --stacktrace
-          echo "✅ APK build completed successfully"
+          chmod +x gradlew
+          ./gradlew assembleRelease -Pandroid.injected.signing.store.file="$GITHUB_WORKSPACE/keystore.jks" -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" -Pandroid.injected.signing.key.alias="$KEY_ALIAS" -Pandroid.injected.signing.key.password="$KEY_PASSWORD" --no-daemon --stacktrace
+          echo "✅ APK build completed"
 
       - name: Clean up keystore
         if: steps.check_build.outputs.build_needed == 'true'
         run: |
-          # Clean up generated signing files for security
-          rm -f "$GITHUB_WORKSPACE/keystore.jks"
-          rm -f "$GITHUB_WORKSPACE/src/local.properties"
-          echo "🔐 Keystore cleaned up"
+          rm -f keystore.jks src/local.properties
+          echo "🧹 Keystore and local.properties cleaned up"
 
       - name: Create GitHub Release
         if: steps.check_build.outputs.build_needed == 'true' && steps.build_apks.outcome == 'success'
@@ -250,15 +413,15 @@ jobs:
           tag_name: ${{ steps.commit_info.outputs.short_hash }}
           name: "FongMi TV APK Release ${{ steps.commit_info.outputs.short_hash }}"
           body: |
-            FongMi TV APK Release for commit ${{ steps.commit_info.outputs.short_hash }}
-
-            📱 **Build Information:**
-            - **Commit Hash:** [`${{ steps.commit_info.outputs.short_hash }}`](https://github.com/${{ env.SOURCE_REPO }}/commit/${{ steps.commit_info.outputs.full_hash }})
-            - **Commit Date:** ${{ steps.commit_info.outputs.commit_date }}
-            - **Build Reason:** ${{ steps.check_build.outputs.build_reason }}
-
-            📦 **Downloads:**
-            APK files are attached to this release. Please download and install the APK for your device.
+            ## FongMi TV APK Release
+            ### Build Information
+            - **Source Repository**: [${{ env.SOURCE_REPO }}](https://github.com/${{ env.SOURCE_REPO }})
+            - **Branch**: ${{ env.SOURCE_BRANCH }}
+            - **Commit Hash**: [${{ steps.commit_info.outputs.full_hash }}](https://github.com/${{ env.SOURCE_REPO }}/commit/${{ steps.commit_info.outputs.full_hash }})
+            - **Commit Date**: ${{ steps.commit_info.outputs.commit_date }}
+            - **Build Reason**: ${{ steps.check_build.outputs.build_reason }}
+            ### Downloads
+            Please download and install the APK for your device.
           files: |
             src/**/build/outputs/apk/**/release/*.apk
           draft: false
@@ -269,28 +432,29 @@ jobs:
       - name: Build Summary
         if: always()
         run: |
-          echo "## 📊 Build Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "📊 Build Summary" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "### 📦 Source Information" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **Source Repository:** ${{ env.SOURCE_REPO }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **Source Branch:** ${{ env.SOURCE_BRANCH }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **Commit Hash:** ${{ steps.commit_info.outputs.short_hash }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **Commit Date:** ${{ steps.commit_info.outputs.commit_date }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **Build Needed:** ${{ steps.check_build.outputs.build_needed }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **Build Reason:** ${{ steps.check_build.outputs.build_reason }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Item | Value |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|------|-------|" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Workflow | Build |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Source Repository | ${{ env.SOURCE_REPO }} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Branch | ${{ env.SOURCE_BRANCH }} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Commit Hash | ${{ steps.commit_info.outputs.short_hash }} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Build Needed | ${{ steps.check_build.outputs.build_needed }} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Build Reason | ${{ steps.check_build.outputs.build_reason }} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Is First Release | ${{ steps.check_build.outputs.is_first_release }} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Build Status | ${{ steps.build_apks.outcome }} |" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          if [[ "${{ steps.build_apks.outcome }}" == "success" ]]; then
-            echo "### ✅ APK Build: Success" >> "$GITHUB_STEP_SUMMARY"
-          elif [[ "${{ steps.build_apks.outcome }}" == "failure" ]]; then
-            echo "### ❌ APK Build: Failed (upstream source issue)" >> "$GITHUB_STEP_SUMMARY"
-          elif [[ "${{ steps.build_apks.outcome }}" == "skipped" ]]; then
-            echo "### ⏭️ APK Build: Skipped" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Status" >> "$GITHUB_STEP_SUMMARY"
+          if [ "${{ steps.check_build.outputs.build_needed }}" = "true" ]; then
+            if [ "${{ steps.build_apks.outcome }}" = "success" ]; then
+              echo "✅ APK Build: Successful" >> "$GITHUB_STEP_SUMMARY"
+              echo "🚀 Release: Created successfully" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "⚠️ APK Build: Failed (upstream source issue)" >> "$GITHUB_STEP_SUMMARY"
+              echo "⏭️ Release: Skipped due to build failure" >> "$GITHUB_STEP_SUMMARY"
+            fi
           else
-            echo "### ❓ APK Build: Unknown (${{ steps.build_apks.outcome }})" >> "$GITHUB_STEP_SUMMARY"
-          fi
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          if [[ "${{ steps.build_apks.outcome }}" == "success" ]]; then
-            echo "### 🚀 Release: Created (${{ steps.commit_info.outputs.short_hash }})" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "### ⏭️ Release: Skipped due to build failure" >> "$GITHUB_STEP_SUMMARY"
+            echo "⏭️ Build: Skipped (no changes detected)" >> "$GITHUB_STEP_SUMMARY"
+            echo "ℹ️ Release: Not created" >> "$GITHUB_STEP_SUMMARY"
           fi
