@@ -313,8 +313,8 @@ def main():
 
     # --- LibassSubtitleController 5-arg ctor (delegates to the existing
     # 4-arg ctor so final fields such as player stay assigned) ---
-    insert_member(LIBASS_CTL, "public LibassSubtitleController(androidx.media3.exoplayer.ExoPlayer player, androidx.media3.exoplayer.libass.LibassPlaybackSession session, androidx.media3.exoplayer.trackselection.SecondaryTextTrackSelector.Factory factory, androidx.media3.exoplayer.trackselection.SecondaryTextOutput output, java.util.function.Predicate<androidx.media3.common.Format> canAutoSelectSubtitle)",
-                   "public LibassSubtitleController(androidx.media3.exoplayer.ExoPlayer player, androidx.media3.exoplayer.libass.LibassPlaybackSession session, androidx.media3.exoplayer.trackselection.SecondaryTextTrackSelector.Factory factory, androidx.media3.exoplayer.trackselection.SecondaryTextOutput output, java.util.function.Predicate<androidx.media3.common.Format> canAutoSelectSubtitle) { this(player, session, factory, output); }")
+    insert_member(LIBASS_CTL, "public LibassSubtitleController(androidx.media3.exoplayer.ExoPlayer player, androidx.media3.exoplayer.libass.LibassPlaybackSession session, androidx.media3.exoplayer.trackselection.SecondaryTextTrackSelector.Factory factory, androidx.media3.exoplayer.text.SecondaryTextOutput output, java.util.function.Predicate<androidx.media3.common.Format> canAutoSelectSubtitle)",
+                   "public LibassSubtitleController(androidx.media3.exoplayer.ExoPlayer player, androidx.media3.exoplayer.libass.LibassPlaybackSession session, androidx.media3.exoplayer.trackselection.SecondaryTextTrackSelector.Factory factory, androidx.media3.exoplayer.text.SecondaryTextOutput output, java.util.function.Predicate<androidx.media3.common.Format> canAutoSelectSubtitle) { this(player, session, factory, output); }")
 
     # --- LibassPlaybackSession 1-arg ctor ---
     insert_member(LIBASS_SES, "public LibassPlaybackSession(androidx.media3.exoplayer.libass.LibassConfiguration configuration)",
@@ -383,7 +383,7 @@ def main():
         (PRELOAD_TRACK, "onTrackParametersRestored(androidx.media3.exoplayer.ExoPlayer player)"),
         (DECODER_MGR, "registerTrackSelector(androidx.media3.exoplayer.trackselection.TrackSelector selector)"),
         (TRANSCRIPT_SES, "getExternalSubtitle(androidx.media3.common.Format format)"),
-        (LIBASS_CTL, "public LibassSubtitleController(androidx.media3.exoplayer.ExoPlayer player, androidx.media3.exoplayer.libass.LibassPlaybackSession session, androidx.media3.exoplayer.trackselection.SecondaryTextTrackSelector.Factory factory, androidx.media3.exoplayer.trackselection.SecondaryTextOutput output, java.util.function.Predicate<androidx.media3.common.Format> canAutoSelectSubtitle)"),
+        (LIBASS_CTL, "public LibassSubtitleController(androidx.media3.exoplayer.ExoPlayer player, androidx.media3.exoplayer.libass.LibassPlaybackSession session, androidx.media3.exoplayer.trackselection.SecondaryTextTrackSelector.Factory factory, androidx.media3.exoplayer.text.SecondaryTextOutput output, java.util.function.Predicate<androidx.media3.common.Format> canAutoSelectSubtitle)"),
         (LIBASS_SES, "public LibassPlaybackSession(androidx.media3.exoplayer.libass.LibassConfiguration configuration)"),
         (EFFECT_CTL, "public ExoAudioEffectController(android.content.Context context)"),
         (EFFECT_CTL, "getProcessor()"),
