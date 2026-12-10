@@ -345,6 +345,7 @@ jobs:
           python3 ../.github/scripts/add_593_stubs_round8.py
           python3 ../.github/scripts/add_593_stubs_round9.py
           python3 ../.github/scripts/add_593_stubs_round10.py
+          python3../.github/scripts/add_593_stubs_round11.py
           echo "✅ FongMi media wired as source dependencies"
 
       - name: Set up Android NDK and CMake for media modules
