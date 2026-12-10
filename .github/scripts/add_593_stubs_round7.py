@@ -388,9 +388,10 @@ def main():
     public androidx.media3.common.MediaItem.SubtitleConfiguration getExternalSubtitle(androidx.media3.common.Format format) { return null; }
 """)
 
-    # --- LibassSubtitleController: 5-arg constructor ---
+    # --- LibassSubtitleController: 5-arg constructor, delegating to the
+    # existing 4-arg one so its final fields (e.g. player) stay assigned.
     insert_member(LIBASS_CTL, "LibassSubtitleController(androidx.media3.exoplayer.ExoPlayer player, androidx.media3.exoplayer.libass.LibassPlaybackSession session, androidx.media3.exoplayer.trackselection.TrackSelector.Factory factory, androidx.media3.exoplayer.text.SecondaryTextOutput output, java.util.function.Predicate<androidx.media3.common.Format> autoSelectPredicate)", """
-    public LibassSubtitleController(androidx.media3.exoplayer.ExoPlayer player, androidx.media3.exoplayer.libass.LibassPlaybackSession session, androidx.media3.exoplayer.trackselection.TrackSelector.Factory factory, androidx.media3.exoplayer.text.SecondaryTextOutput output, java.util.function.Predicate<androidx.media3.common.Format> autoSelectPredicate) { }
+    public LibassSubtitleController(androidx.media3.exoplayer.ExoPlayer player, androidx.media3.exoplayer.libass.LibassPlaybackSession session, androidx.media3.exoplayer.trackselection.TrackSelector.Factory factory, androidx.media3.exoplayer.text.SecondaryTextOutput output, java.util.function.Predicate<androidx.media3.common.Format> autoSelectPredicate) { this(player, session, factory, output); }
 """)
 
     # --- LibassPlaybackSession: 1-arg constructor ---
