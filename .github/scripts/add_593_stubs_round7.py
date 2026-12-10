@@ -143,6 +143,10 @@ def insert_enum_constants(path, nested, marker, constants):
 
 
 def main():
+    global MPV, MPV_CFG, MPV_SUB_OPTS, MPV_EDL, EQ, FONT, FONT_CFG
+    global PCMBUF, BUFPCM, PCMCAP, EXOPLAYER, PRELOAD_MGR, PRELOAD_TRACK
+    global DECODER_MGR, TRANSCRIPT_SES, LIBASS_CTL, LIBASS_SES
+    global EFFECT_CTL, VIDEO_ADJ, SUBVIEW
     expected = [
         MPV, MPV_CFG, MPV_SUB_OPTS, MPV_EDL, EQ, FONT, FONT_CFG,
         PCMBUF, BUFPCM, PCMCAP, EXOPLAYER, PRELOAD_MGR, PRELOAD_TRACK,
