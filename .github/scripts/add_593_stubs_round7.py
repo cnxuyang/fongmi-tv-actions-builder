@@ -114,7 +114,7 @@ def insert_into_nested(path, nested, marker, code):
     start = text.find(needle)
     if start < 0:
         raise SystemExit("nested class %s not found in %s" % (nested, path))
-    idx = text.find("}", start)
+    idx = text.find(chr(10) + "    }", start)
     if idx < 0:
         raise SystemExit("no closing brace for %s in %s" % (nested, path))
     text = text[:idx] + "\n        " + code + "\n    " + text[idx:]
