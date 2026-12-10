@@ -7,6 +7,13 @@ Main build #16 (run 48304158982, commit 8343cc1) still failed at
 errors (job log lines 1365-1699). This round adds exactly the members
 the app calls, all verified against the fongmi branch app sources
 (cnxuyang/TV) and the run-16 log. See the per-group notes below.
+
+Two of the classes live in subpackages, not in the top-level package
+directory: MpvVideoEqualizer is androidx.media3.mpvplayer.video (not
+androidx.media3.mpvplayer) and VideoAdjustmentController is
+androidx.media3.common.effect (not androidx.media3.exoplayer.video).
+Paths are resolved by basename search under media/libraries as a
+fallback, and the existence check reports every missing file at once.
 """
 
 import os
@@ -30,7 +37,7 @@ UI_DIR = os.path.join(
 
 MPV = os.path.join(MPV_DIR, "MpvPlayer.java")
 EDL = os.path.join(MPV_DIR, "MpvEdl.java")
-EQ = os.path.join(MPV_DIR, "MpvVideoEqualizer.java")
+EQ = os.path.join(MPV_DIR, "video", "MpvVideoEqualizer.java")
 CFG = os.path.join(MPV_DIR, "MpvPlayerConfig.java")
 SUBOPT = os.path.join(MPV_DIR, "MpvSubtitleOptions.java")
 FONTFILE = os.path.join(COMMON_DIR, "text", "SubtitleFontFile.java")
@@ -53,7 +60,7 @@ LIBASS_SES = os.path.join(
 EFFECT_CTL = os.path.join(
     EXO_DIR, "audio", "ExoAudioEffectController.java")
 VIDEO_ADJ = os.path.join(
-    EXO_DIR, "video", "VideoAdjustmentController.java")
+    COMMON_DIR, "effect", "VideoAdjustmentController.java")
 SUBVIEW = os.path.join(UI_DIR, "SubtitleView.java")
 
 
@@ -65,6 +72,34 @@ def read(path):
 def write(path, text):
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)
+
+
+def find_file(name):
+    """Locate a Java file by basename under MEDIA/libraries (fallback when
+    a class lives in a subpackage we did not guess). Returns the first
+    match (sorted) or None."""
+    root = os.path.join(MEDIA, "libraries")
+    hits = []
+    for dirpath, _dirnames, filenames in os.walk(root):
+        if name in filenames:
+            hits.append(os.path.join(dirpath, name))
+    if not hits:
+        return None
+    hits.sort()
+    return hits[0]
+
+
+def resolve_path(primary):
+    """Return `primary` if it exists, else the file found by basename
+    search under MEDIA/libraries, else `primary` (so the existence check
+    can report it as missing)."""
+    if os.path.exists(primary):
+        return primary
+    found = find_file(os.path.basename(primary))
+    if found is not None:
+        print(f"located by search: {primary} -> {found}")
+        return found
+    return primary
 
 
 def insert_member(path, marker, code):
@@ -145,14 +180,37 @@ def insert_enum_constants(path, enum_name, constants):
 
 
 def main():
+    global MPV, EDL, EQ, CFG, SUBOPT, FONTFILE, FONTCFG, PCMBUF, BUFPCM
+    global EXOPLAYER, PRELOAD, PRESEL, DECODER, TRANSCRIPT, LIBASS_CTL
+    global LIBASS_SES, EFFECT_CTL, VIDEO_ADJ, SUBVIEW
+    MPV = resolve_path(MPV)
+    EDL = resolve_path(EDL)
+    EQ = resolve_path(EQ)
+    CFG = resolve_path(CFG)
+    SUBOPT = resolve_path(SUBOPT)
+    FONTFILE = resolve_path(FONTFILE)
+    FONTCFG = resolve_path(FONTCFG)
+    PCMBUF = resolve_path(PCMBUF)
+    BUFPCM = resolve_path(BUFPCM)
+    EXOPLAYER = resolve_path(EXOPLAYER)
+    PRELOAD = resolve_path(PRELOAD)
+    PRESEL = resolve_path(PRESEL)
+    DECODER = resolve_path(DECODER)
+    TRANSCRIPT = resolve_path(TRANSCRIPT)
+    LIBASS_CTL = resolve_path(LIBASS_CTL)
+    LIBASS_SES = resolve_path(LIBASS_SES)
+    EFFECT_CTL = resolve_path(EFFECT_CTL)
+    VIDEO_ADJ = resolve_path(VIDEO_ADJ)
+    SUBVIEW = resolve_path(SUBVIEW)
     files = [
         MPV, EDL, EQ, CFG, SUBOPT, FONTFILE, FONTCFG, PCMBUF, BUFPCM,
         EXOPLAYER, PRELOAD, PRESEL, DECODER, TRANSCRIPT, LIBASS_CTL,
         LIBASS_SES, EFFECT_CTL, VIDEO_ADJ, SUBVIEW,
     ]
-    for f in files:
-        if not os.path.exists(f):
-            raise SystemExit(f"FAIL: expected media file not found: {f}")
+    missing = [f for f in files if not os.path.exists(f)]
+    if missing:
+        raise SystemExit(
+            "FAIL: expected media files not found: " + "; ".join(missing))
 
     # --- MpvPlayer: 22 methods (run #16 log, MpvPlayerEngine / panels) ---
     insert_member(MPV, "getPlaybackPcmCapture()", """
