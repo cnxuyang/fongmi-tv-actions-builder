@@ -226,7 +226,7 @@ def main():
     insert_member(MPV, "canAddSubtitle()",
                    "public boolean canAddSubtitle() { return false; }")
     insert_member(MPV, "addSubtitleUnselected(androidx.media3.common.MediaItem.SubtitleConfiguration subtitle, androidx.media3.common.util.Consumer<androidx.media3.common.TrackSelectionOverride> onAdded)",
-                   "public void addSubtitleUnselected(androidx.media3.common.MediaItem.SubtitleConfiguration subtitle, androidx.media3.common.util.Consumer<androidx.media3.common.TrackSelectionOverride> onAdded) { }")
+                   "public boolean addSubtitleUnselected(androidx.media3.common.MediaItem.SubtitleConfiguration subtitle, androidx.media3.common.util.Consumer<androidx.media3.common.TrackSelectionOverride> onAdded) { return false; }")
     insert_member(MPV, "setEndTrimDurationMs(long durationMs)",
                    "public void setEndTrimDurationMs(long durationMs) { }")
     insert_member(MPV, "isEndTrimManaged()",
@@ -234,9 +234,9 @@ def main():
     insert_member(MPV, "getUntrimmedDurationMs()",
                    "public long getUntrimmedDurationMs() { return 0; }")
     insert_member(MPV, "addSubtitle(androidx.media3.common.MediaItem.SubtitleConfiguration subtitle, androidx.media3.common.util.Consumer<androidx.media3.common.TrackSelectionOverride> onAdded)",
-                   "public void addSubtitle(androidx.media3.common.MediaItem.SubtitleConfiguration subtitle, androidx.media3.common.util.Consumer<androidx.media3.common.TrackSelectionOverride> onAdded) { }")
+                   "public boolean addSubtitle(androidx.media3.common.MediaItem.SubtitleConfiguration subtitle, androidx.media3.common.util.Consumer<androidx.media3.common.TrackSelectionOverride> onAdded) { return false; }")
     insert_member(MPV, "setAudioEffectParameters(androidx.media3.common.audio.AudioEffectParameters parameters)",
-                   "public void setAudioEffectParameters(androidx.media3.common.audio.AudioEffectParameters parameters) { }")
+                   "public boolean setAudioEffectParameters(androidx.media3.common.audio.AudioEffectParameters parameters) { return false; }")
     insert_member(MPV, "getPendingDolbyVisionOutputPolicy()",
                    "public Integer getPendingDolbyVisionOutputPolicy() { return null; }")
     insert_member(MPV, "canSetVideoOutput()",
@@ -308,7 +308,7 @@ def main():
 
     # --- PreloadAudioTrackSelection ---
     insert_member(PRELOAD_TRACK, "createTrackSelector(android.app.Application application)",
-                   "public static androidx.media3.exoplayer.trackselection.TrackSelector createTrackSelector(android.app.Application application) { return null; }")
+                   "public static androidx.media3.exoplayer.trackselection.DecodeTrackSelector createTrackSelector(android.app.Application application) { return null; }")
     insert_member(PRELOAD_TRACK, "set(androidx.media3.common.MediaItem item, com.google.common.base.Function<androidx.media3.common.Tracks, androidx.media3.common.TrackSelectionOverride> selection)",
                    "public void set(androidx.media3.common.MediaItem item, com.google.common.base.Function<androidx.media3.common.Tracks, androidx.media3.common.TrackSelectionOverride> selection) { }")
     insert_member(PRELOAD_TRACK, "update(androidx.media3.common.MediaItem item, com.google.common.base.Function<androidx.media3.common.Tracks, androidx.media3.common.TrackSelectionOverride> selection)",
