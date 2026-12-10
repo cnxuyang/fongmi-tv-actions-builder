@@ -31,7 +31,7 @@ them if wrong):
   single method replaceExternalSubtitle(SubtitleConfiguration).
 - MatroskaSubtitleFileReader.PresentationListener has a single method
   onPresentation(List<Cue>, long, long) throws IOException.
-- VideoAdjustment is androidx.media3.effect.VideoAdjustment.
+- VideoAdjustment is androidx.media3.effect.VideoAdjustment. LibassPlayerViewController is app-side (stubs-app.zip, androidx.media3.ui.libass), not a media library class.
 """
 import os
 import sys
@@ -74,7 +74,7 @@ LIBASS_CTL = os.path.join(LIBASS_DIR, "LibassSubtitleController.java")
 PRELOADQ = os.path.join(
     EXO_DIR, "source", "preload", "PreloadedMediaItemQueue.java")
 MOTION = os.path.join(EXO_DIR, "FfmpegMotionRenderersFactory.java")
-LIBASS_VIEW = os.path.join(LIBASS_DIR, "LibassPlayerViewController.java")
+LIBASS_VIEW = os.path.join(ROOT, "src", "app", "src", "main", "java", "androidx", "media3", "ui", "libass", "LibassPlayerViewController.java")
 MATROSKA = os.path.join(
     EXO_DIR, "text", "MatroskaSubtitleFileReader.java")
 SUBCONTENT = os.path.join(COMMON_DIR, "text", "SubtitleContent.java")
@@ -347,7 +347,7 @@ def main():
     insert_member(MOTION, "FfmpegMotionRenderersFactory setAudioPassthroughEnabled(boolean enabled)",
                    "public FfmpegMotionRenderersFactory setAudioPassthroughEnabled(boolean enabled) { return this; }")
 
-    # --- LibassPlayerViewController: 3-arg setStyleOverride + subtitle visibility ---
+    # --- LibassPlayerViewController (app-side, androidx.media3.ui.libass): 3-arg setStyleOverride + subtitle visibility ---
     insert_member(LIBASS_VIEW, "void setStyleOverride(androidx.media3.common.text.CaptionStyleCompat style, java.lang.String familyName, androidx.media3.common.text.SubtitleFontFile fontFile)",
                    "public void setStyleOverride(androidx.media3.common.text.CaptionStyleCompat style, java.lang.String familyName, androidx.media3.common.text.SubtitleFontFile fontFile) { }")
     insert_member(LIBASS_VIEW, "void setSubtitleOutputVisibility(boolean primaryVisible, boolean secondaryVisible)",
