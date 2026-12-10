@@ -375,8 +375,8 @@ def main():
                    "public FfmpegMotionRenderersFactory setAudioPassthroughEnabled(boolean enabled) { return this; }")
 
     # --- LibassPlayerViewController (app-side, androidx.media3.ui.libass): 3-arg setStyleOverride + subtitle visibility ---
-    insert_member(LIBASS_VIEW, "void setStyleOverride(androidx.media3.common.text.CaptionStyleCompat style, java.lang.String familyName, androidx.media3.common.text.SubtitleFontFile fontFile)",
-                   "public void setStyleOverride(androidx.media3.common.text.CaptionStyleCompat style, java.lang.String familyName, androidx.media3.common.text.SubtitleFontFile fontFile) { }")
+    insert_member(LIBASS_VIEW, "void setStyleOverride(androidx.media3.ui.CaptionStyleCompat style, java.lang.String familyName, androidx.media3.common.text.SubtitleFontFile fontFile)",
+                   "public void setStyleOverride(androidx.media3.ui.CaptionStyleCompat style, java.lang.String familyName, androidx.media3.common.text.SubtitleFontFile fontFile) { }")
     insert_member(LIBASS_VIEW, "void setSubtitleOutputVisibility(boolean primaryVisible, boolean secondaryVisible)",
                    "public void setSubtitleOutputVisibility(boolean primaryVisible, boolean secondaryVisible) { }")
 
@@ -454,7 +454,7 @@ def main():
         (PRELOADQ, "void clear()"),
         (MOTION, "FfmpegMotionRenderersFactory setEnableRuntimeUpdates(boolean enable)"),
         (MOTION, "FfmpegMotionRenderersFactory setAudioPassthroughEnabled(boolean enabled)"),
-        (LIBASS_VIEW, "void setStyleOverride(androidx.media3.common.text.CaptionStyleCompat style, java.lang.String familyName, androidx.media3.common.text.SubtitleFontFile fontFile)"),
+        (LIBASS_VIEW, "void setStyleOverride(androidx.media3.ui.CaptionStyleCompat style, java.lang.String familyName, androidx.media3.common.text.SubtitleFontFile fontFile)"),
         (LIBASS_VIEW, "void setSubtitleOutputVisibility(boolean primaryVisible, boolean secondaryVisible)"),
         (MATROSKA, "PresentationListener"),
         (MATROSKA, "void readDvb(android.net.Uri uri, int trackNumber, PresentationListener listener)"),
