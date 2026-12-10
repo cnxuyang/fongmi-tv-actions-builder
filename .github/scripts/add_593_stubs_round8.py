@@ -158,6 +158,28 @@ def add_implements(path, interface_fqn):
     print("inserted: %s :: implements %s" % (path, interface_fqn))
 
 
+def add_extends(path, superclass_fqn):
+    text = open(path, encoding="utf-8").read()
+    name = os.path.splitext(os.path.basename(path))[0]
+    needle = "class %s" % name
+    start = text.find(needle)
+    if start < 0:
+        raise SystemExit("class %s not found in %s" % (name, path))
+    brace = text.find("{", start)
+    if brace < 0:
+        raise SystemExit("no opening brace for %s in %s" % (name, path))
+    decl = text[start:brace]
+    simple = superclass_fqn.rsplit(".", 1)[-1]
+    if "extends" in decl and simple in decl:
+        print("skip (already present): %s :: extends %s" % (path, superclass_fqn))
+        return
+    if "extends" in decl:
+        raise SystemExit("class %s already extends something else in %s" % (name, path))
+    after_name = start + len(needle)
+    text = text[:after_name] + " extends " + superclass_fqn + text[after_name:]
+    open(path, "w", encoding="utf-8").write(text)
+    print("inserted: %s :: extends %s" % (path, superclass_fqn))
+
 def add_throws(path, method_name, exception_fqn):
     text = open(path, encoding="utf-8").read()
     needle = method_name + "("
@@ -250,15 +272,15 @@ def main():
     insert_member(CAPTAP, "PlaybackPcmCapture.Status getStatus()",
                    "public androidx.media3.common.audio.PlaybackPcmCapture.Status getStatus() { return null; }")
 
-    # --- BufferedPlaybackPcmCapture: implements AudioPcmSource, capture/drain,
-    # (CapturingAudioProcessor) ctor (in addition to round-7's (PlaybackPcmCapture) ctor) ---
-    add_implements(BUFPCM, "androidx.media3.common.audio.AudioPcmSource")
+    # --- BufferedPlaybackPcmCapture: extends AudioPcmSource, capture/drain,
+    # (Object) ctor (in addition to round-7's (PlaybackPcmCapture) ctor; lib-common must not reference exoplayer.audio) ---
+    add_extends(BUFPCM, "androidx.media3.common.audio.AudioPcmSource")
     insert_member(BUFPCM, "Object capture(androidx.media3.common.audio.TimedPcmBuffer buffer)",
                    "public java.lang.Object capture(androidx.media3.common.audio.TimedPcmBuffer buffer) { return null; }")
     insert_member(BUFPCM, "void drain(java.lang.Runnable onDrained)",
                    "public void drain(java.lang.Runnable onDrained) { }")
-    insert_member(BUFPCM, "public BufferedPlaybackPcmCapture(androidx.media3.exoplayer.audio.CapturingAudioProcessor capture)",
-                   "public BufferedPlaybackPcmCapture(androidx.media3.exoplayer.audio.CapturingAudioProcessor capture) { }")
+    insert_member(BUFPCM, "public BufferedPlaybackPcmCapture(java.lang.Object source)",
+                   "public BufferedPlaybackPcmCapture(java.lang.Object source) { }")
 
     # --- ExoAudioEffectController: release + apply ---
     insert_member(EFFECT_CTL, "void release()",
@@ -396,7 +418,7 @@ def main():
         (BUFPCM, "androidx.media3.common.audio.AudioPcmSource"),
         (BUFPCM, "Object capture(androidx.media3.common.audio.TimedPcmBuffer buffer)"),
         (BUFPCM, "void drain(java.lang.Runnable onDrained)"),
-        (BUFPCM, "public BufferedPlaybackPcmCapture(androidx.media3.exoplayer.audio.CapturingAudioProcessor capture)"),
+        (BUFPCM, "public BufferedPlaybackPcmCapture(java.lang.Object source)"),
         (EFFECT_CTL, "void release()"),
         (EFFECT_CTL, "boolean apply(androidx.media3.exoplayer.ExoPlayer player, androidx.media3.common.audio.AudioEffectParameters config)"),
         (VIDEO_ADJ, "void setAdjustment(androidx.media3.effect.VideoAdjustment adjustment, boolean apply)"),
