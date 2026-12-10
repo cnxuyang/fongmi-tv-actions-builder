@@ -11,9 +11,11 @@ the app calls, all verified against the fongmi branch app sources
 Two of the classes live in subpackages, not in the top-level package
 directory: MpvVideoEqualizer is androidx.media3.mpvplayer.video (not
 androidx.media3.mpvplayer) and VideoAdjustmentController is
-androidx.media3.common.effect (not androidx.media3.exoplayer.video).
-Paths are resolved by basename search under media/libraries as a
-fallback, and the existence check reports every missing file at once.
+androidx.media3.effect (libraries/effect). Its Effect parameter is
+androidx.media3.common.Effect (no androidx.media3.common.effect
+package exists in this media tree). Paths are resolved by basename
+search under media/libraries as a fallback, and the existence check
+reports every missing file at once.
 """
 
 import os
@@ -34,6 +36,9 @@ EXO_DIR = os.path.join(
 UI_DIR = os.path.join(
     MEDIA, "libraries", "ui", "src", "main", "java",
     "androidx", "media3", "ui")
+EFFECT_DIR = os.path.join(
+    MEDIA, "libraries", "effect", "src", "main", "java",
+    "androidx", "media3", "effect")
 
 MPV = os.path.join(MPV_DIR, "MpvPlayer.java")
 EDL = os.path.join(MPV_DIR, "MpvEdl.java")
@@ -59,8 +64,7 @@ LIBASS_SES = os.path.join(
     EXO_DIR, "libass", "LibassPlaybackSession.java")
 EFFECT_CTL = os.path.join(
     EXO_DIR, "audio", "ExoAudioEffectController.java")
-VIDEO_ADJ = os.path.join(
-    COMMON_DIR, "effect", "VideoAdjustmentController.java")
+VIDEO_ADJ = os.path.join(EFFECT_DIR, "VideoAdjustmentController.java")
 SUBVIEW = os.path.join(UI_DIR, "SubtitleView.java")
 
 
@@ -409,9 +413,10 @@ def main():
     public androidx.media3.common.audio.AudioProcessor getProcessor() { return null; }
 """)
 
-    # --- VideoAdjustmentController: (Consumer<List<Effect>>) ctor ---
-    insert_member(VIDEO_ADJ, "VideoAdjustmentController(java.util.function.Consumer<java.util.List<androidx.media3.common.effect.Effect>> setVideoEffects)", """
-    public VideoAdjustmentController(java.util.function.Consumer<java.util.List<androidx.media3.common.effect.Effect>> setVideoEffects) { }
+    # --- VideoAdjustmentController (androidx.media3.effect):
+    # (Consumer<List<Effect>>) ctor. Effect is androidx.media3.common.Effect.
+    insert_member(VIDEO_ADJ, "VideoAdjustmentController(java.util.function.Consumer<java.util.List<androidx.media3.common.Effect>> setVideoEffects)", """
+    public VideoAdjustmentController(java.util.function.Consumer<java.util.List<androidx.media3.common.Effect>> setVideoEffects) { }
 """)
 
     # --- SubtitleView: setTextSizeScale(float, float) ---
@@ -474,7 +479,7 @@ def main():
         (LIBASS_SES, "LibassPlaybackSession(androidx.media3.exoplayer.libass.LibassConfiguration configuration)"),
         (EFFECT_CTL, "ExoAudioEffectController(android.content.Context context)"),
         (EFFECT_CTL, "getProcessor()"),
-        (VIDEO_ADJ, "VideoAdjustmentController(java.util.function.Consumer<java.util.List<androidx.media3.common.effect.Effect>> setVideoEffects)"),
+        (VIDEO_ADJ, "VideoAdjustmentController(java.util.function.Consumer<java.util.List<androidx.media3.common.Effect>> setVideoEffects)"),
         (SUBVIEW, "setTextSizeScale(float scale, float fraction)"),
     ]
     missing = []
