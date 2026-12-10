@@ -114,7 +114,22 @@ def insert_into_nested(path, nested, marker, code):
     start = text.find(needle)
     if start < 0:
         raise SystemExit("nested class %s not found in %s" % (nested, path))
-    idx = text.find(chr(10) + "    }", start)
+    body_start = text.find("{", start)
+    if body_start < 0:
+        raise SystemExit("no opening brace for %s in %s" % (nested, path))
+    depth = 0
+    idx = body_start
+    while idx < len(text):
+        ch = text[idx]
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                break
+        idx += 1
+    if idx >= len(text):
+        raise SystemExit("unbalanced braces in nested type %s in %s" % (nested, path))
     if idx < 0:
         raise SystemExit("no closing brace for %s in %s" % (nested, path))
     text = text[:idx] + "\n        " + code + "\n    " + text[idx:]
@@ -233,7 +248,7 @@ def main():
 
     # --- MpvPlayer.VideoOutputOption: GPU_NEXT / VULKAN (nested class) ---
     insert_enum_constants(MPV, "VideoOutputOption", "GPU_NEXT",
-                          "GPU_NEXT, VULKAN;")
+                          "public static final VideoOutputOption GPU_NEXT = null; public static final VideoOutputOption VULKAN = null;")
 
     # --- AudioPassthroughChange: enabled + result fields (nested class) ---
     insert_member(MPV, "AudioPassthroughChange",
