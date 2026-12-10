@@ -347,7 +347,6 @@ jobs:
 
       - name: Set up Android NDK and CMake for media modules
         if: steps.check_build.outputs.build_needed == 'true'
-        if: steps.check_build.outputs.build_needed == 'true'
         run: |
           set -euo pipefail
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
