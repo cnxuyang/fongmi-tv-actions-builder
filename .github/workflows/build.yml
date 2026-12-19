@@ -66,7 +66,7 @@ jobs:
           import pathlib
           p = pathlib.Path("src/app/src/main/AndroidManifest.xml")
           t = p.read_text()
-          line = '<uses-sdk tools:overrideLibrary="com.tvbus.engine, com.fongmi.hook, androidx.palette, androidx.biometric" />'
+          line = '<uses-sdk tools:overrideLibrary="com.tvbus.engine, com.fongmi.hook, androidx.palette, androidx.biometric, androidx.webkit" />'
           if "overrideLibrary" not in t:
               idx = t.index(">", t.index("<manifest")) + 1
               t = t[:idx] + "\n\n    " + line + t[idx:]
