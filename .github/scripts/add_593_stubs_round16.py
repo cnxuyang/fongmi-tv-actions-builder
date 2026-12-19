@@ -59,20 +59,27 @@ def fix_fetcher():
     if span is None:
         raise SystemExit("interface Session not found in Fetcher.java")
     body = text[span[0]:span[1]]
-    if "fetchSegment" in body:
-        print("fetchSegment already inside Session span; body follows:")
+    additions = ""
+    if "fetchSegment" not in body:
+        additions += (
+            "\n    // Stub added for the FongMi/TV 5.9.5 app.\n"
+            "    default java.util.List<androidx.media3.ui.danmaku.Danmaku> fetchSegment(\n"
+            "        int segmentNumber) throws java.io.IOException {\n"
+            "      return java.util.Collections.emptyList();\n"
+            "    }\n"
+        )
+    if not re.search(r"\bcancel\s*\(", body):
+        additions += (
+            "\n    // Stub added for the FongMi/TV 5.9.5 app.\n"
+            "    default void cancel() {}\n"
+        )
+    if not additions:
+        print("fetchSegment and cancel already inside Session span; body follows:")
         print(body[:2000])
         return
-    code = (
-        "\n    // Stub added for the FongMi/TV 5.9.5 app.\n"
-        "    default java.util.List<androidx.media3.ui.danmaku.Danmaku> fetchSegment(\n"
-        "        int segmentNumber) throws java.io.IOException {\n"
-        "      return java.util.Collections.emptyList();\n"
-        "    }\n  "
-    )
-    text = text[:span[1]] + code + text[span[1]:]
+    text = text[:span[1]] + additions + "  " + text[span[1]:]
     open(path, "w", encoding="utf-8").write(text)
-    print("inserted fetchSegment into Fetcher.Session")
+    print("inserted into Fetcher.Session:", additions.count("Stub added"), "methods")
 
 
 def fix_disk_preload():
