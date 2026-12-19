@@ -801,6 +801,18 @@ NESTED = [
         "  }\n",
     ),
     (
+        "libraries/exoplayer/src/main/java/androidx/media3/exoplayer/source/preload/PreloadedMediaItemQueue.java",
+        "class Transition",
+        "  // Stub nested type used by the FongMi/TV 5.9.5 app.\n"
+        "  public static class Transition {\n"
+        "    public androidx.media3.exoplayer.source.MediaSource source;\n"
+        "    public long previousPositionMs;\n"
+        "    public long previousDurationMs;\n\n"
+        "    public Transition() {}\n\n"
+        "    public void removePreviousMediaItem() {}\n"
+        "  }\n",
+    ),
+    (
         "libraries/exoplayer/src/main/java/androidx/media3/exoplayer/libass/LibassPlaybackSession.java",
         "interface SourceFactory",
         "  // Stub nested type used by the FongMi/TV 5.9.5 app.\n"
