@@ -33,7 +33,7 @@ jobs:
 
     env:
       # Build configuration
-      SOURCE_REPO: "cnxuyang/TV"
+      SOURCE_REPO: "FongMi/TV"
       SOURCE_BRANCH: "fongmi"
       API_RETRY_COUNT: 3
       API_RETRY_DELAY: 5
@@ -59,6 +59,23 @@ jobs:
         run: |
           sed -i 's/minSdk = "24"/minSdk = "23"/' src/gradle/libs.versions.toml
           grep -E 'minSdk' src/gradle/libs.versions.toml
+
+      - name: Allow minSdk 24 libraries on Android 6.0
+        run: |
+          python3 - <<'PYEOF'
+          import pathlib
+          p = pathlib.Path("src/app/src/main/AndroidManifest.xml")
+          t = p.read_text()
+          line = '<uses-sdk tools:overrideLibrary="com.tvbus.engine, com.fongmi.hook, androidx.palette, androidx.biometric" />'
+          if "overrideLibrary" not in t:
+              idx = t.index(">", t.index("<manifest")) + 1
+              t = t[:idx] + "\n\n    " + line + t[idx:]
+              p.write_text(t)
+              print("manifest override inserted")
+          else:
+              print("manifest override already present")
+          PYEOF
+          grep -n "overrideLibrary" src/app/src/main/AndroidManifest.xml
 
       - name: Capture commit hashes
         id: commit_info
